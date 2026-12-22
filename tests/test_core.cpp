@@ -1,0 +1,626 @@
+#include "core/GrayImage.h"
+#include "core/HtmlWriter.h"
+#include "core/Pipeline.h"
+#include "core/Segmenter.h"
+#include "core/Validation.h"
+#include "core/Vectorizer.h"
+
+#include <QColor>
+#include <QImage>
+#include <QLocale>
+#include <QXmlStreamReader>
+
+#include <QtTest>
+
+#include <algorithm>
+#include <cmath>
+#include <random>
+#include <vector>
+
+using namespace pencil;
+
+namespace {
+
+GrayImage grayFromTones(int width, int height, const std::vector<float> &tones)
+{
+    GrayImage image;
+    image.width = width;
+    image.height = height;
+    image.pixels = tones;
+    return image;
+}
+
+Segmentation makeSegmentation(int width, int height, int levels, const std::vector<int> &regionAt,
+                              const std::vector<int> &regionShades)
+{
+    Segmentation seg;
+    seg.width = width;
+    seg.height = height;
+    seg.shadeLevels = levels;
+    seg.regionAt = regionAt;
+    seg.regions.resize(regionShades.size());
+    for (int r = 0; r < static_cast<int>(regionShades.size()); ++r) {
+        seg.regions[static_cast<std::size_t>(r)].shade = regionShades[static_cast<std::size_t>(r)];
+        seg.regions[static_cast<std::size_t>(r)].area = 0;
+        seg.regions[static_cast<std::size_t>(r)].meanTone = 0.0;
+    }
+    for (int region : regionAt) {
+        if (region >= 0 && region < static_cast<int>(seg.regions.size())) {
+            auto &info = seg.regions[static_cast<std::size_t>(region)];
+            ++info.area;
+            info.meanTone = static_cast<double>(info.shade) / static_cast<double>(std::max(1, levels - 1));
+        }
+    }
+    return seg;
+}
+
+bool pointInRegionLoops(const RegionGeometry &region, double px, double py)
+{
+    bool inside = false;
+    for (const auto &loop : region.loops) {
+        for (std::size_t i = 0; i + 1 < loop.size(); ++i) {
+            const LatticePoint &a = loop[i];
+            const LatticePoint &b = loop[i + 1];
+            if ((a.y > py) != (b.y > py)) {
+                const double crossingX = a.x + (py - a.y) * static_cast<double>(b.x - a.x) / (b.y - a.y);
+                if (px < crossingX)
+                    inside = !inside;
+            }
+        }
+    }
+    return inside;
+}
+
+void verifyClosedLoops(const VectorDocument &doc)
+{
+    for (const auto &region : doc.regions) {
+        for (const auto &loop : region.loops) {
+            QVERIFY2(loop.size() >= 4, "Every region loop must form a closed polygon");
+            QVERIFY2(loop.front() == loop.back(), "Region loops must repeat their first point at the end");
+        }
+    }
+}
+
+QImage makeTestImage()
+{
+    QImage image(160, 100, QImage::Format_RGB32);
+    for (int y = 0; y < 100; ++y) {
+        for (int x = 0; x < 160; ++x) {
+            int level = 35;
+            if (x >= 50 && x < 80)
+                level = 105;
+            else if (x >= 80 && x < 110)
+                level = 175;
+            else if (x >= 110)
+                level = 235;
+            if (y > 60 && y < 80 && x > 20 && x < 140)
+                level = std::clamp(level - 45, 0, 255);
+            image.setPixelColor(x, y, QColor(level, level, level));
+        }
+    }
+    return image;
+}
+
+void parseEverySvg(const QByteArray &html)
+{
+    int from = 0;
+    int count = 0;
+    while (true) {
+        const qsizetype start = html.indexOf("<svg", from);
+        if (start < 0)
+            break;
+        const qsizetype end = html.indexOf("</svg>", start);
+        QVERIFY2(end > start, "Every inline SVG must be closed");
+        const QByteArray svg = html.mid(start, end + 6 - start);
+        QXmlStreamReader reader(svg);
+        while (!reader.atEnd())
+            reader.readNext();
+        QVERIFY2(!reader.hasError(), qPrintable(QStringLiteral("SVG is not well-formed XML: %1").arg(reader.errorString())));
+        ++count;
+        from = end + 6;
+    }
+    QVERIFY2(count > 0, "The HTML must contain inline SVG");
+}
+
+} // namespace
+
+class CoreTests : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void workingGrayHandlesAlphaLumaAndDownscale();
+    void tonePreparationStretchesAndAppliesGamma();
+    void tonePreparationKeepsContrastWithHeavyClipping();
+    void quantizationAndFourConnectivity();
+    void smallRegionsMergeIntoClosestTone();
+    void hugeThresholdCollapsesWithoutLooping();
+    void segmentationInvariantsOnRandomImage();
+    void vectorizesTwoStripesWithSharedChains();
+    void vectorizesSingleRegionAndPlacesLabel();
+    void vectorizesRegionWithHole();
+    void vectorizesCheckerboardWithoutLosingRegions();
+    void vectorizedLoopsTileEveryOriginalPixel();
+    void highToleranceStaysWithinLimit();
+    void htmlIsSelfContainedWellFormedAndEscaped();
+    void htmlRespectsPaperOrientationAndReferenceSwitch();
+    void htmlIsDeterministicAndLocaleIndependent();
+};
+
+void CoreTests::workingGrayHandlesAlphaLumaAndDownscale()
+{
+    QImage transparent(2, 1, QImage::Format_ARGB32);
+    transparent.fill(Qt::transparent);
+    transparent.setPixelColor(0, 0, QColor(0, 0, 0, 0));   // transparent -> white paper
+    transparent.setPixelColor(1, 0, QColor(0, 0, 0, 255)); // opaque black
+    const GrayImage flat = makeWorkingGray(transparent, 400);
+    QCOMPARE(flat.width, 2);
+    QCOMPARE(flat.height, 1);
+    QVERIFY(flat.pixels[0] > 0.99f);
+    QVERIFY(flat.pixels[1] < 0.01f);
+
+    QImage green(1, 1, QImage::Format_RGB32);
+    green.fill(QColor(0, 255, 0));
+    const GrayImage luma = makeWorkingGray(green, 400);
+    QVERIFY(std::abs(luma.pixels[0] - 0.7152f) < 0.01f);
+
+    QImage large(800, 400, QImage::Format_RGB32);
+    large.fill(QColor(128, 128, 128));
+    const GrayImage scaled = makeWorkingGray(large, 400);
+    QCOMPARE(scaled.width, 400);
+    QCOMPARE(scaled.height, 200);
+    QCOMPARE(scaled.pixels.size(), static_cast<std::size_t>(400 * 200));
+
+    QImage small(10, 5, QImage::Format_RGB32);
+    small.fill(QColor(128, 128, 128));
+    const GrayImage untouched = makeWorkingGray(small, 400);
+    QCOMPARE(untouched.width, 10);
+    QCOMPARE(untouched.height, 5);
+}
+
+void CoreTests::tonePreparationStretchesAndAppliesGamma()
+{
+    AlgorithmSettings alg;
+    alg.blurSigma = 0.0;
+    alg.autoLevels = true;
+    alg.contrastClipPercent = 0.0;
+    alg.gamma = 1.0;
+    alg.workingSize = 400;
+
+    const GrayImage input = grayFromTones(3, 1, {0.25f, 0.5f, 0.75f});
+    const std::vector<float> tones = prepareTones(input, alg);
+    QCOMPARE(tones.size(), static_cast<std::size_t>(3));
+    QVERIFY(std::abs(tones[0] - 0.0f) < 0.002f);
+    QVERIFY(std::abs(tones[1] - 0.5f) < 0.002f);
+    QVERIFY(std::abs(tones[2] - 1.0f) < 0.002f);
+
+    alg.gamma = 2.0;
+    const std::vector<float> brightened = prepareTones(input, alg);
+    QVERIFY(std::abs(brightened[0] - 0.0f) < 0.002f);
+    QVERIFY(std::abs(brightened[1] - std::sqrt(0.5f)) < 0.003f);
+    QVERIFY(std::abs(brightened[2] - 1.0f) < 0.002f);
+
+    alg.autoLevels = false;
+    alg.gamma = 1.0;
+    const std::vector<float> untouched = prepareTones(input, alg);
+    QCOMPARE(untouched.size(), static_cast<std::size_t>(3));
+    QVERIFY(std::abs(untouched[0] - 0.25f) < 1e-5f);
+    QVERIFY(std::abs(untouched[2] - 0.75f) < 1e-5f);
+}
+
+void CoreTests::tonePreparationKeepsContrastWithHeavyClipping()
+{
+    // One black pixel among 99 white pixels: clipping 5% would collapse both percentiles onto
+    // white, so auto-levels must fall back to the true minimum and maximum.
+    std::vector<float> tones(100, 1.0f);
+    tones[0] = 0.0f;
+    AlgorithmSettings alg;
+    alg.blurSigma = 0.0;
+    alg.autoLevels = true;
+    alg.contrastClipPercent = 5.0;
+    alg.gamma = 1.0;
+
+    const std::vector<float> prepared = prepareTones(grayFromTones(100, 1, tones), alg);
+    QVERIFY(prepared[0] < 0.01f);
+    QVERIFY(prepared[1] > 0.99f);
+}
+
+void CoreTests::quantizationAndFourConnectivity()
+{
+    const std::vector<float> tones = {0.0f, 0.1f, 0.34f, 1.0f};
+    const Segmentation seg = segmentTones(4, 1, tones, 3, 0.0);
+    QCOMPARE(seg.regions.size(), static_cast<std::size_t>(3));
+    QCOMPARE(seg.regions[0].shade, 0);
+    QCOMPARE(seg.regions[1].shade, 1);
+    QCOMPARE(seg.regions[2].shade, 2);
+    QCOMPARE(seg.regionAt, (std::vector<int>{0, 0, 1, 2}));
+
+    // Diagonally touching pixels of the same shade are separate 4-connected regions.
+    const Segmentation checker = segmentTones(2, 2, {0.0f, 1.0f, 1.0f, 0.0f}, 3, 0.0);
+    QCOMPARE(checker.regions.size(), static_cast<std::size_t>(4));
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 2; ++x) {
+            const int r = checker.regionAt[static_cast<std::size_t>(y * 2 + x)];
+            QCOMPARE(checker.regions[static_cast<std::size_t>(r)].area, 1);
+        }
+    }
+}
+
+void CoreTests::smallRegionsMergeIntoClosestTone()
+{
+    const int width = 30;
+    const int height = 10;
+    std::vector<float> tones(static_cast<std::size_t>(width * height));
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            float tone = 0.05f;
+            if (x >= 8 && x < 10)
+                tone = 0.55f;
+            else if (x >= 10)
+                tone = 0.95f;
+            tones[static_cast<std::size_t>(y * width + x)] = tone;
+        }
+    }
+
+    const Segmentation raw = segmentTones(width, height, tones, 3, 0.0);
+    QCOMPARE(raw.regions.size(), static_cast<std::size_t>(3));
+
+    // Threshold = 8% of 300 = 24 px. The 20 px middle stripe must be absorbed. It is closer in
+    // tone to the dark stripe (0.40) than to the light stripe (0.50).
+    const Segmentation merged = segmentTones(width, height, tones, 3, 8.0);
+    QCOMPARE(merged.regions.size(), static_cast<std::size_t>(2));
+    const auto regionAt = [&](int x, int y) {
+        return merged.regionAt[static_cast<std::size_t>(y * width + x)];
+    };
+    QCOMPARE(regionAt(8, 5), regionAt(10, 5));
+    QCOMPARE(regionAt(9, 5), regionAt(29, 5));
+    QVERIFY(regionAt(8, 5) != regionAt(0, 5));
+    QCOMPARE(merged.regions[static_cast<std::size_t>(regionAt(8, 5))].shade, 2);
+    QCOMPARE(merged.regions[static_cast<std::size_t>(regionAt(0, 5))].shade, 0);
+
+    int totalArea = 0;
+    for (const Region &region : merged.regions) {
+        totalArea += region.area;
+        QVERIFY(static_cast<double>(region.area) >= 24.0);
+    }
+    QCOMPARE(totalArea, width * height);
+}
+
+void CoreTests::hugeThresholdCollapsesWithoutLooping()
+{
+    std::vector<float> tones(64);
+    for (int i = 0; i < 64; ++i)
+        tones[static_cast<std::size_t>(i)] = static_cast<float>((i * 7) % 64) / 63.0f;
+    const Segmentation seg = segmentTones(8, 8, tones, 6, 100.0);
+    QCOMPARE(seg.regions.size(), static_cast<std::size_t>(1));
+    QCOMPARE(seg.regions[0].area, 64);
+}
+
+void CoreTests::segmentationInvariantsOnRandomImage()
+{
+    const int width = 41;
+    const int height = 29;
+    std::mt19937 rng(12345);
+    std::uniform_real_distribution<float> distribution(0.0f, 1.0f);
+    std::vector<float> tones(static_cast<std::size_t>(width * height));
+    for (float &tone : tones)
+        tone = distribution(rng);
+
+    const Segmentation seg = segmentTones(width, height, tones, 5, 0.5);
+    QVERIFY(!seg.regions.empty());
+    QCOMPARE(seg.regionAt.size(), tones.size());
+
+    const double threshold = 0.005 * static_cast<double>(tones.size());
+    int areaSum = 0;
+    for (const Region &region : seg.regions) {
+        areaSum += region.area;
+        QVERIFY(region.shade >= 0 && region.shade < 5);
+        if (seg.regions.size() > 1)
+            QVERIFY(static_cast<double>(region.area) >= threshold);
+        QVERIFY(region.meanTone >= 0.0 && region.meanTone <= 1.0);
+    }
+    QCOMPARE(areaSum, width * height);
+
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const int p = y * width + x;
+            const int r = seg.regionAt[static_cast<std::size_t>(p)];
+            QVERIFY(r >= 0 && r < static_cast<int>(seg.regions.size()));
+            if (x + 1 < width) {
+                const int q = seg.regionAt[static_cast<std::size_t>(p + 1)];
+                if (q != r) {
+                    QVERIFY2(seg.regions[static_cast<std::size_t>(r)].shade
+                                 != seg.regions[static_cast<std::size_t>(q)].shade,
+                             "Adjacent regions must have different shade codes");
+                }
+            }
+            if (y + 1 < height) {
+                const int q = seg.regionAt[static_cast<std::size_t>(p + width)];
+                if (q != r) {
+                    QVERIFY2(seg.regions[static_cast<std::size_t>(r)].shade
+                                 != seg.regions[static_cast<std::size_t>(q)].shade,
+                             "Adjacent regions must have different shade codes");
+                }
+            }
+        }
+    }
+}
+
+void CoreTests::vectorizesTwoStripesWithSharedChains()
+{
+    const int width = 20;
+    const int height = 12;
+    std::vector<int> regionAt(static_cast<std::size_t>(width * height), 0);
+    for (int y = 0; y < height; ++y) {
+        for (int x = width / 2; x < width; ++x)
+            regionAt[static_cast<std::size_t>(y * width + x)] = 1;
+    }
+    const Segmentation seg = makeSegmentation(width, height, 3, regionAt, {0, 2});
+    const VectorDocument doc = vectorizeSegmentation(seg, 0.7);
+
+    QCOMPARE(doc.width, width);
+    QCOMPARE(doc.height, height);
+    QCOMPARE(doc.regions.size(), static_cast<std::size_t>(2));
+    // Both outer chains start and end at the top/bottom junctions, so they are open chains.
+    // Only a region completely enclosed by a chain (no junctions) produces a closed chain.
+    QCOMPARE(doc.chains.size(), static_cast<std::size_t>(3)); // left outer, shared, right outer
+    QVERIFY(std::abs(doc.usedTolerancePx - 0.7) < 1e-9);
+
+    int twoPointChains = 0;
+    for (const BoundaryChain &chain : doc.chains) {
+        QVERIFY(chain.points.size() >= 2);
+        if (chain.points.size() == 2)
+            ++twoPointChains;
+    }
+    // The shared vertical boundary is a single straight segment between two junctions.
+    QCOMPARE(twoPointChains, 1);
+
+    QCOMPARE(doc.regions[0].loops.size(), static_cast<std::size_t>(1));
+    QCOMPARE(doc.regions[1].loops.size(), static_cast<std::size_t>(1));
+    QCOMPARE(doc.regions[0].loops[0].size(), static_cast<std::size_t>(5));
+    QCOMPARE(doc.regions[1].loops[0].size(), static_cast<std::size_t>(5));
+    verifyClosedLoops(doc);
+
+    QCOMPARE(doc.labels.size(), static_cast<std::size_t>(2));
+    QVERIFY(doc.labels[0].radius > 0.0);
+    QVERIFY(doc.labels[1].radius > 0.0);
+    QVERIFY(doc.labels[0].x < 10.0);
+    QVERIFY(doc.labels[1].x > 10.0);
+}
+
+void CoreTests::vectorizesSingleRegionAndPlacesLabel()
+{
+    const int width = 40;
+    const int height = 20;
+    const Segmentation seg = makeSegmentation(width, height, 3, std::vector<int>(width * height, 0), {0});
+    const VectorDocument doc = vectorizeSegmentation(seg, 0.7);
+
+    QCOMPARE(doc.chains.size(), static_cast<std::size_t>(1));
+    QCOMPARE(doc.chains[0].points.size(), static_cast<std::size_t>(5));
+    QVERIFY(doc.chains[0].points.front() == doc.chains[0].points.back());
+    QCOMPARE(doc.regions[0].loops.size(), static_cast<std::size_t>(1));
+    verifyClosedLoops(doc);
+
+    QCOMPARE(doc.labels.size(), static_cast<std::size_t>(1));
+    QVERIFY(doc.labels[0].radius > 6.0);
+    QVERIFY(std::abs(doc.labels[0].x - 20.0) < 1.5);
+    QVERIFY(std::abs(doc.labels[0].y - 10.0) < 1.5);
+}
+
+void CoreTests::vectorizesRegionWithHole()
+{
+    const int width = 15;
+    const int height = 15;
+    std::vector<int> regionAt(static_cast<std::size_t>(width * height), 0);
+    for (int y = 4; y < 11; ++y) {
+        for (int x = 4; x < 11; ++x)
+            regionAt[static_cast<std::size_t>(y * width + x)] = 1;
+    }
+    const Segmentation seg = makeSegmentation(width, height, 3, regionAt, {0, 2});
+    const VectorDocument doc = vectorizeSegmentation(seg, 0.5);
+
+    QCOMPARE(doc.regions[0].loops.size(), static_cast<std::size_t>(2));
+    QCOMPARE(doc.regions[1].loops.size(), static_cast<std::size_t>(1));
+    QCOMPARE(doc.chains.size(), static_cast<std::size_t>(2));
+    verifyClosedLoops(doc);
+
+    QVERIFY(doc.labels[1].radius > 0.5);
+    QVERIFY(std::abs(doc.labels[1].x - 7.5) < 0.01);
+    QVERIFY(std::abs(doc.labels[1].y - 7.5) < 0.01);
+}
+
+void CoreTests::vectorizesCheckerboardWithoutLosingRegions()
+{
+    const int width = 5;
+    const int height = 5;
+    std::vector<int> regionAt(static_cast<std::size_t>(width * height));
+    std::vector<int> shades(static_cast<std::size_t>(width * height));
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const int index = y * width + x;
+            regionAt[static_cast<std::size_t>(index)] = index;
+            shades[static_cast<std::size_t>(index)] = (x + y) % 2 == 0 ? 0 : 2;
+        }
+    }
+    const Segmentation seg = makeSegmentation(width, height, 3, regionAt, shades);
+    // Half a pixel of tolerance keeps every corner of these one-pixel squares.
+    const VectorDocument doc = vectorizeSegmentation(seg, 0.5);
+
+    QCOMPARE(doc.regions.size(), static_cast<std::size_t>(width * height));
+    for (const auto &region : doc.regions) {
+        QCOMPARE(region.loops.size(), static_cast<std::size_t>(1));
+        QCOMPARE(region.loops[0].size(), static_cast<std::size_t>(5));
+    }
+    verifyClosedLoops(doc);
+    QVERIFY(doc.chains.size() >= static_cast<std::size_t>(16));
+}
+
+void CoreTests::vectorizedLoopsTileEveryOriginalPixel()
+{
+    const int width = 29;
+    const int height = 23;
+    for (int seed = 1; seed <= 6; ++seed) {
+        std::mt19937 rng(static_cast<std::mt19937::result_type>(seed * 7919));
+        std::uniform_real_distribution<float> distribution(0.0f, 1.0f);
+        std::vector<float> tones(static_cast<std::size_t>(width * height));
+        for (float &tone : tones)
+            tone = distribution(rng);
+
+        const int levels = 3 + (seed % 4);
+        const double minPercent = seed == 5 ? 0.0 : 0.35;
+        const Segmentation seg = segmentTones(width, height, tones, levels, minPercent);
+        const VectorDocument doc = vectorizeSegmentation(seg, 0.0);
+        QCOMPARE(doc.usedTolerancePx, 0.0);
+        QCOMPARE(doc.regions.size(), seg.regions.size());
+        QCOMPARE(doc.chains.empty(), false);
+
+        for (std::size_t r = 0; r < doc.regions.size(); ++r)
+            QVERIFY2(!doc.regions[r].loops.empty(), "Every region must get at least one assembled loop");
+
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                const double px = static_cast<double>(x) + 0.5;
+                const double py = static_cast<double>(y) + 0.5;
+                int containing = -1;
+                int matches = 0;
+                for (std::size_t r = 0; r < doc.regions.size(); ++r) {
+                    if (pointInRegionLoops(doc.regions[r], px, py)) {
+                        containing = static_cast<int>(r);
+                        ++matches;
+                    }
+                }
+                const int expected = seg.regionAt[static_cast<std::size_t>(y * width + x)];
+                QVERIFY2(matches == 1 && containing == expected,
+                         qPrintable(QStringLiteral("seed %1 pixel (%2,%3): expected region %4, found %5 matches")
+                                        .arg(seed)
+                                        .arg(x)
+                                        .arg(y)
+                                        .arg(expected)
+                                        .arg(matches)));
+            }
+        }
+    }
+}
+
+void CoreTests::highToleranceStaysWithinLimit()
+{
+    const Segmentation seg = makeSegmentation(20, 12, 3, std::vector<int>(240, 0), {0});
+    const VectorDocument doc = vectorizeSegmentation(seg, 500.0);
+    QVERIFY(doc.usedTolerancePx <= 64.0);
+    QVERIFY(doc.usedTolerancePx >= 0.0);
+    verifyClosedLoops(doc);
+    // A closed loop is never allowed to collapse to fewer than three corners.
+    QVERIFY(doc.regions[0].loops[0].size() >= 4);
+    QVERIFY(doc.chains[0].points.size() >= 4);
+}
+
+void CoreTests::htmlIsSelfContainedWellFormedAndEscaped()
+{
+    AlgorithmSettings alg;
+    alg.workingSize = 400; // test image is smaller, so it is not upscaled
+    alg.blurSigma = 0.0;
+    alg.autoLevels = false;
+    alg.gamma = 1.0;
+    alg.shadeLevels = 5;
+    alg.minRegionPercent = 0.5;
+    alg.boundaryTolerancePx = 0.7;
+
+    OutputSettings out;
+    out.paper = QStringLiteral("a4");
+    out.orientation = QStringLiteral("auto");
+    out.lineWidthMm = 0.25;
+    out.includeReference = true;
+
+    const GenerationResult result = generateWorksheet(
+        makeTestImage(), alg, out, QStringLiteral("<Photo & \"sample\">"), QStringLiteral("6 shades & test"));
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+    QVERIFY(!result.html.isEmpty());
+    QVERIFY(result.stats.regionCount >= 3);
+    QVERIFY(result.stats.labeledRegions > 0);
+    QCOMPARE(result.stats.labeledRegions + result.stats.omittedLabels, result.stats.regionCount);
+    QVERIFY(result.stats.mmPerPixel > 0.0);
+
+    const QString html = QString::fromUtf8(result.html);
+    QVERIFY(html.startsWith(QStringLiteral("<!DOCTYPE html>")));
+    QVERIFY(html.contains(QStringLiteral("<title>&lt;Photo &amp; &quot;sample&quot;&gt; &#183; Paint by Pencil</title>")));
+    QVERIFY(html.contains(QStringLiteral("6 shades &amp; test")));
+    QVERIFY(html.contains(QStringLiteral("Tone reference")));
+    QVERIFY(html.contains(QStringLiteral("leave unshaded")));
+    QVERIFY(html.contains(QStringLiteral("&#183; 8B pencil</span></li>")));
+    QVERIFY(html.contains(QStringLiteral("<text ")));
+    QVERIFY(html.contains(QStringLiteral("@page { size:297.00mm 210.00mm; margin:0; }")));
+    // Legend swatches: code 1 is white paper, the darkest code is black ink.
+    QVERIFY(html.contains(QStringLiteral("<strong>1</strong> &#183; leave unshaded")));
+    QVERIFY(html.contains(QStringLiteral("background-color:#ffffff\"></span><span><strong>1</strong>")));
+    QVERIFY(html.contains(QStringLiteral("background-color:#000000\"></span><span><strong>5</strong>")));
+
+    QCOMPARE(result.html.count("<svg"), 2);
+    QCOMPARE(result.html.count("</svg>"), 2);
+    parseEverySvg(result.html);
+
+    QByteArray withoutXmlns = result.html;
+    withoutXmlns.replace("http://www.w3.org/2000/svg", "");
+    QVERIFY(!withoutXmlns.contains("http://"));
+    QVERIFY(!withoutXmlns.contains("https://"));
+    QVERIFY(!withoutXmlns.contains("<script"));
+    QVERIFY(!withoutXmlns.contains("<link"));
+    QVERIFY(!withoutXmlns.contains(" src="));
+}
+
+void CoreTests::htmlRespectsPaperOrientationAndReferenceSwitch()
+{
+    AlgorithmSettings alg;
+    alg.workingSize = 400;
+    alg.blurSigma = 0.0;
+    alg.autoLevels = false;
+    alg.shadeLevels = 4;
+    alg.minRegionPercent = 0.5;
+
+    OutputSettings out;
+    out.paper = QStringLiteral("a4");
+    out.orientation = QStringLiteral("portrait");
+    out.includeReference = false;
+    const GenerationResult portrait = generateWorksheet(makeTestImage(), alg, out, QStringLiteral("Portrait"));
+    QVERIFY(portrait.error.isEmpty());
+    QVERIFY(portrait.html.contains("@page { size:210.00mm 297.00mm; margin:0; }"));
+    QCOMPARE(portrait.html.count("<svg"), 1);
+    QVERIFY(!portrait.html.contains("<section class=\"sheet reference\">"));
+    QVERIFY(!portrait.html.contains("Tone reference"));
+
+    out.paper = QStringLiteral("letter");
+    out.orientation = QStringLiteral("landscape");
+    out.includeReference = true;
+    const GenerationResult letter = generateWorksheet(makeTestImage(), alg, out, QStringLiteral("Letter"));
+    QVERIFY(letter.error.isEmpty());
+    QVERIFY(letter.html.contains("@page { size:279.40mm 215.90mm; margin:0; }"));
+    QCOMPARE(letter.html.count("<svg"), 2);
+    QVERIFY(letter.html.contains("<section class=\"sheet reference\">"));
+}
+
+void CoreTests::htmlIsDeterministicAndLocaleIndependent()
+{
+    AlgorithmSettings alg;
+    alg.workingSize = 400;
+    alg.blurSigma = 0.5;
+    alg.autoLevels = true;
+    alg.shadeLevels = 5;
+    alg.minRegionPercent = 0.5;
+    alg.boundaryTolerancePx = 0.7;
+    OutputSettings out;
+
+    const GenerationResult first = generateWorksheet(makeTestImage(), alg, out, QStringLiteral("Sample"));
+    const GenerationResult second = generateWorksheet(makeTestImage(), alg, out, QStringLiteral("Sample"));
+    QVERIFY(first.error.isEmpty());
+    QCOMPARE(first.html, second.html);
+
+    const QLocale previous = QLocale();
+    QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany));
+    const GenerationResult german = generateWorksheet(makeTestImage(), alg, out, QStringLiteral("Sample"));
+    QLocale::setDefault(previous);
+    QVERIFY(german.error.isEmpty());
+    QCOMPARE(german.html, first.html);
+    QVERIFY(!first.html.contains(",00\""));
+}
+
+QTEST_GUILESS_MAIN(CoreTests)
+#include "test_core.moc"

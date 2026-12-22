@@ -1,0 +1,85 @@
+#pragma once
+
+#include <QString>
+
+#include <cstdint>
+#include <vector>
+
+namespace pencil {
+
+struct AlgorithmSettings {
+    int workingSize = 1600;              // longest side of the working image, px
+    double blurSigma = 1.0;              // Gaussian pre-blur, working px
+    bool autoLevels = true;
+    double contrastClipPercent = 0.5;    // clipped at each end before stretching
+    double gamma = 1.0;
+    int shadeLevels = 6;                 // 3..12
+    double minRegionPercent = 0.16;      // % of working image area
+    double boundaryTolerancePx = 0.7;    // RDP tolerance, working px
+};
+
+struct OutputSettings {
+    QString paper = QStringLiteral("a4");              // "a4" | "letter"
+    QString orientation = QStringLiteral("auto");      // "auto" | "portrait" | "landscape"
+    double lineWidthMm = 0.25;
+    bool includeReference = true;
+    bool openAfterGenerate = true;
+};
+
+struct GrayImage {
+    int width = 0;
+    int height = 0;
+    std::vector<float> pixels;           // row-major luminance in [0, 1]
+
+    [[nodiscard]] bool empty() const noexcept { return width <= 0 || height <= 0 || pixels.empty(); }
+};
+
+struct Region {
+    int area = 0;
+    double meanTone = 0.0;
+    int shade = 0;                       // 0-based shade code, output uses shade + 1
+};
+
+struct Segmentation {
+    int width = 0;
+    int height = 0;
+    int shadeLevels = 0;
+    std::vector<int> regionAt;           // region index per pixel
+    std::vector<Region> regions;
+};
+
+struct LatticePoint {
+    int x = 0;
+    int y = 0;
+
+    bool operator==(const LatticePoint &) const = default;
+};
+
+struct BoundaryChain {
+    std::vector<LatticePoint> points;    // shared between two regions, or against the outside
+};
+
+struct RegionGeometry {
+    int shade = 0;
+    int area = 0;
+    double meanTone = 0.0;
+    std::vector<std::vector<LatticePoint>> loops; // closed: first == last
+};
+
+struct LabelAnchor {
+    double x = 0.0;
+    double y = 0.0;
+    double radius = 0.0;                 // safe inscribed radius in working px; <= 0 means no anchor
+};
+
+struct VectorDocument {
+    int width = 0;
+    int height = 0;
+    int shadeLevels = 0;
+    double usedTolerancePx = 0.0;
+    std::vector<BoundaryChain> chains;
+    std::vector<RegionGeometry> regions;
+    std::vector<LabelAnchor> labels;     // parallel to regions
+};
+
+} // namespace pencil
