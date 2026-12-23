@@ -1,6 +1,6 @@
 #include "app/MainWindow.h"
 
-#include "app/DropArea.h"
+#include "app/PreviewPane.h"
 #include "core/Validation.h"
 
 #include <QAction>
@@ -36,10 +36,9 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
-#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
-#include <exception>
+#include <memory>
 
 namespace pencil {
 namespace {
@@ -107,11 +106,38 @@ MainWindow::MainWindow(QWidget *parent)
     buildUi();
     buildMenus();
     applyStyles();
+
+    m_previewController = new PreviewController(this);
+    connect(m_previewController, &PreviewController::previewCleared, this,
+            [this]() { m_previewPane->clearSheetScene(); });
+    connect(m_previewController, &PreviewController::previewUpdated, this,
+            [this](std::shared_ptr<const SheetScene> scene, bool refined) {
+                m_previewPane->setSheetScene(std::move(scene), refined);
+            });
+    connect(m_previewController, &PreviewController::previewFailed, this, [this](const QString &message) {
+        m_previewPane->setPreviewError(message);
+        statusBar()->showMessage(tr("Live preview failed: %1").arg(message), 8000);
+    });
+    connect(m_previewController, &PreviewController::previewBusyChanged, this,
+            [this](bool busy) { m_previewPane->setPreviewBusy(busy); });
+    connect(m_previewController, &PreviewController::exportFinished, this, &MainWindow::onExportFinished);
+
+    m_previewPane->setViewMode(previewModeFromName(m_settings.ui.previewMode));
+    connect(m_previewPane, &PreviewPane::fileDropped, this, [this](const QString &path) {
+        if (!m_busy)
+            loadImageFile(path);
+    });
+    connect(m_previewPane, &PreviewPane::viewModeChanged, this, [this](PreviewMode mode) {
+        const QString name = previewModeName(mode);
+        if (m_settings.ui.previewMode == name)
+            return;
+        m_settings.ui.previewMode = name;
+        scheduleSave();
+    });
+
     applySettingsToControls();
     connectControls();
-
-    connect(&m_watcher, &QFutureWatcher<GenerationResult>::finished, this,
-            &MainWindow::onGenerationFinished);
+    m_previewController->setSettings(m_settings.algorithm, m_settings.output);
 
     if (!m_settings.ui.windowGeometry.isEmpty())
         restoreGeometry(m_settings.ui.windowGeometry);
@@ -320,9 +346,9 @@ void MainWindow::buildUi()
 
     layout->addWidget(buildSettingsPanel());
 
-    m_dropArea = new DropArea(central);
-    m_dropArea->setToolTip(tr("Drop an image file here to load it as the source."));
-    layout->addWidget(m_dropArea, 1);
+    m_previewPane = new PreviewPane(central);
+    m_previewPane->setToolTip(tr("Live preview. Drop an image file here or elsewhere on the window to load it."));
+    layout->addWidget(m_previewPane, 1);
 
     setCentralWidget(central);
     statusBar()->setSizeGripEnabled(true);
@@ -371,6 +397,14 @@ void MainWindow::applyStyles()
         QPushButton#primaryButton:pressed { background: #204d41; }
         QPushButton#primaryButton:disabled { background: #adb9b4; color: #f2f5f4; }
         QLabel#settingsPath { color: #787d7a; font-size: 8pt; }
+        QFrame#previewToolbar { background: #fbfbf9; border: 1px solid #d7d9d5; border-radius: 9px; }
+        QPushButton#modeButton { background: transparent; color: #4e5651; border: none; border-radius: 6px;
+                                 padding: 6px 14px; min-height: 22px; font-weight: 600; }
+        QPushButton#modeButton:hover { background: #e6ebe7; }
+        QPushButton#modeButton:checked { background: #2f6f5e; color: #ffffff; }
+        QPushButton#modeButton:checked:hover { background: #285f50; }
+        QPushButton#modeButton:disabled { color: #a8aeaa; }
+        QLabel#previewStatus { color: #69706b; font-size: 9pt; padding-right: 4px; }
         QStatusBar { background: #eeeeea; color: #3d423f; }
     )"));
 }
@@ -406,6 +440,7 @@ void MainWindow::connectControls()
         if (m_applyingControls)
             return;
         syncSettingsFromControls();
+        m_previewController->setSettings(m_settings.algorithm, m_settings.output);
         onUserSettingsChanged();
     };
 
@@ -439,10 +474,6 @@ void MainWindow::connectControls()
     connect(m_generateButton, &QPushButton::clicked, this, &MainWindow::requestGenerate);
     connect(m_openButton, &QPushButton::clicked, this, &MainWindow::openImageDialog);
     connect(m_restoreButton, &QPushButton::clicked, this, &MainWindow::restoreDefaults);
-    connect(m_dropArea, &DropArea::fileDropped, this, [this](const QString &path) {
-        if (!m_busy)
-            loadImageFile(path);
-    });
 }
 
 void MainWindow::syncSettingsFromControls()
@@ -512,8 +543,8 @@ void MainWindow::setBusy(bool busy)
     m_busy = busy;
     if (m_sidePanel)
         m_sidePanel->setEnabled(!busy);
-    if (m_dropArea)
-        m_dropArea->setEnabled(!busy);
+    if (m_previewPane)
+        m_previewPane->setEnabled(!busy);
     if (m_quitAction)
         m_quitAction->setEnabled(true);
     updateActionStates();
@@ -564,14 +595,16 @@ bool MainWindow::loadImageFile(const QString &path)
                                  std::max(1, static_cast<int>(preview.height() * factor)),
                                  Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     }
-    m_dropArea->setPreview(preview, info.fileName());
+    m_previewPane->setSourceImage(preview, info.fileName());
+    m_previewController->setSettings(m_settings.algorithm, m_settings.output);
+    m_previewController->setSource(image);
 
     m_settings.ui.lastInputDir = info.absolutePath();
     scheduleSave();
     updateWindowTitle();
     updateActionStates();
 
-    statusBar()->showMessage(tr("Loaded %1 (%2 \u00d7 %3). Adjust the settings, then generate the HTML.")
+    statusBar()->showMessage(tr("Loaded %1 (%2 \u00d7 %3). The preview updates as you adjust settings.")
                                  .arg(info.fileName())
                                  .arg(image.width())
                                  .arg(image.height()),
@@ -621,33 +654,23 @@ void MainWindow::requestGenerate()
     m_settings.ui.lastOutputDir = QFileInfo(path).absolutePath();
     scheduleSave();
 
-    const AlgorithmSettings algorithm = m_settings.algorithm;
-    const OutputSettings output = m_settings.output;
     const QString title = QFileInfo(m_sourcePath).fileName();
-    const QString details = settingsDetails(algorithm, output);
-    const QImage source = m_sourceImage;
+    const QString details = settingsDetails(m_settings.algorithm, m_settings.output);
 
     setBusy(true);
     statusBar()->showMessage(tr("Generating worksheet\u2026"));
-
-    m_watcher.setFuture(QtConcurrent::run([source, algorithm, output, title, details]() -> GenerationResult {
-        try {
-            return generateWorksheet(source, algorithm, output, title, details);
-        } catch (const std::exception &exception) {
-            GenerationResult result;
-            result.error = QStringLiteral("Unexpected error: %1").arg(QString::fromUtf8(exception.what()));
-            return result;
-        } catch (...) {
-            GenerationResult result;
-            result.error = QStringLiteral("Unexpected unknown error while generating the worksheet.");
-            return result;
-        }
-    }));
+    m_previewController->setSettings(m_settings.algorithm, m_settings.output);
+    if (!m_previewController->requestExport(title, details)) {
+        m_pendingOutputPath.clear();
+        setBusy(false);
+        statusBar()->showMessage(tr("Export could not be started"), 8000);
+        QMessageBox::warning(this, tr("Could not generate worksheet"),
+                             tr("The export could not be started because no source image is ready."));
+    }
 }
 
-void MainWindow::onGenerationFinished()
+void MainWindow::onExportFinished(const GenerationResult &result)
 {
-    const GenerationResult result = m_watcher.result();
     const QString outputPath = m_pendingOutputPath;
     m_pendingOutputPath.clear();
 
@@ -700,6 +723,7 @@ void MainWindow::restoreDefaults()
     m_settings.algorithm = AlgorithmSettings{};
     m_settings.output = OutputSettings{};
     applySettingsToControls();
+    m_previewController->setSettings(m_settings.algorithm, m_settings.output);
     scheduleSave();
     statusBar()->showMessage(tr("Segmentation and output settings restored to defaults."), 6000);
 }
@@ -711,7 +735,8 @@ void MainWindow::showAbout()
         tr("<h3>Paint by Pencil</h3>"
            "<p>Turn an image into a numbered, printable worksheet and shade each region with pencil.</p>"
            "<p>Regions come from greyscale tone bands, are merged by area, and are drawn as shared vector "
-           "boundaries. Output is self-contained HTML with print styling for A4 or Letter paper.</p>"
+           "boundaries. The worksheet and tone reference are previewed live as settings change; the exported "
+           "HTML is self-contained with print styling for A4 or Letter paper.</p>"
            "<p>Built with Qt %1 and C++23.</p>")
             .arg(QString::fromLatin1(qVersion())));
 }
@@ -720,8 +745,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (m_saveTimer)
         m_saveTimer->stop();
-    if (m_watcher.isRunning())
-        m_watcher.waitForFinished();
+    if (m_previewController)
+        m_previewController->stopAndWait();
     saveSettingsNow();
     event->accept();
 }
