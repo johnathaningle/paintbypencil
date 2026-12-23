@@ -10,9 +10,11 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -100,6 +102,11 @@ void PreviewCanvas::clearSourcePreview()
     m_scene.reset();
     m_refined = false;
     m_error.clear();
+    m_focusRect = QRectF();
+    m_focusTool = false;
+    m_draggingFocus = false;
+    unsetCursor();
+    m_imageRect = QRectF();
     invalidate();
 }
 
@@ -132,7 +139,114 @@ void PreviewCanvas::setViewMode(PreviewMode mode)
     if (m_mode == mode)
         return;
     m_mode = mode;
+    m_draggingFocus = false;
     invalidate();
+}
+
+void PreviewCanvas::setFocusRect(const QRectF &normalizedRect)
+{
+    QRectF rect = normalizedRect.normalized();
+    rect.setLeft(std::clamp(rect.left(), 0.0, 1.0));
+    rect.setTop(std::clamp(rect.top(), 0.0, 1.0));
+    rect.setRight(std::clamp(rect.right(), 0.0, 1.0));
+    rect.setBottom(std::clamp(rect.bottom(), 0.0, 1.0));
+    if (rect.width() < 0.02 || rect.height() < 0.02)
+        rect = QRectF();
+    m_focusRect = rect;
+    update();
+}
+
+void PreviewCanvas::setFocusToolActive(bool active)
+{
+    if (active && !m_hasSource)
+        active = false;
+    if (m_focusTool == active)
+        return;
+    m_focusTool = active;
+    if (!active) {
+        m_draggingFocus = false;
+        unsetCursor();
+    } else {
+        setCursor(Qt::CrossCursor);
+    }
+    update();
+}
+
+QRectF PreviewCanvas::normalizedFocusRect(const QPointF &a, const QPointF &b)
+{
+    return QRectF(std::min(a.x(), b.x()), std::min(a.y(), b.y()), std::abs(a.x() - b.x()), std::abs(a.y() - b.y()));
+}
+
+bool PreviewCanvas::pointToNormalized(const QPointF &widgetPos, QPointF &normalized) const
+{
+    if (!m_imageRect.isValid() || m_imageRect.width() <= 0.0 || m_imageRect.height() <= 0.0)
+        return false;
+    const double nx = (widgetPos.x() - m_imageRect.left()) / m_imageRect.width();
+    const double ny = (widgetPos.y() - m_imageRect.top()) / m_imageRect.height();
+    normalized = QPointF(std::clamp(nx, 0.0, 1.0), std::clamp(ny, 0.0, 1.0));
+    return true;
+}
+
+QRectF PreviewCanvas::widgetRectForFocus(const QRectF &normalizedRect) const
+{
+    if (!m_imageRect.isValid() || normalizedRect.isEmpty())
+        return {};
+    return QRectF(m_imageRect.left() + normalizedRect.left() * m_imageRect.width(),
+                  m_imageRect.top() + normalizedRect.top() * m_imageRect.height(),
+                  normalizedRect.width() * m_imageRect.width(),
+                  normalizedRect.height() * m_imageRect.height());
+}
+
+void PreviewCanvas::mousePressEvent(QMouseEvent *event)
+{
+    if (m_focusTool && event->button() == Qt::LeftButton) {
+        QPointF normalized;
+        if (pointToNormalized(event->position(), normalized)) {
+            m_draggingFocus = true;
+            m_dragStart = normalized;
+            m_dragCurrent = normalized;
+            event->accept();
+            update();
+            return;
+        }
+    }
+    QWidget::mousePressEvent(event);
+}
+
+void PreviewCanvas::mouseMoveEvent(QMouseEvent *event)
+{
+    if (m_draggingFocus) {
+        QPointF normalized;
+        if (pointToNormalized(event->position(), normalized))
+            m_dragCurrent = normalized;
+        event->accept();
+        update();
+        return;
+    }
+    QWidget::mouseMoveEvent(event);
+}
+
+void PreviewCanvas::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (m_draggingFocus && event->button() == Qt::LeftButton) {
+        QPointF normalized;
+        if (pointToNormalized(event->position(), normalized))
+            m_dragCurrent = normalized;
+        m_draggingFocus = false;
+        const QRectF rect = normalizedFocusRect(m_dragStart, m_dragCurrent);
+        if (rect.width() >= 0.03 && rect.height() >= 0.03) {
+            m_focusRect = rect;
+            m_focusTool = false;
+            unsetCursor();
+            update();
+            emit focusRectChanged(rect);
+        } else {
+            update(); // too small: stay in focus tool mode
+        }
+        event->accept();
+        return;
+    }
+    QWidget::mouseReleaseEvent(event);
 }
 
 QString PreviewCanvas::firstLocalFile(const QMimeData *mime)
@@ -214,10 +328,17 @@ void PreviewCanvas::paintEvent(QPaintEvent *event)
 
     QPainter painter(this);
     painter.drawImage(0, 0, m_cache);
+
+    // The focus overlay is drawn on top of the cached base view so dragging or changing the
+    // rectangle never rerenders the segmented image.
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::TextAntialiasing, true);
+    paintFocusOverlay(painter);
 }
 
 void PreviewCanvas::renderView(QPainter &painter, const QSize &logicalSize) const
 {
+    m_imageRect = QRectF();
     const QRectF panel = QRectF(0.0, 0.0, logicalSize.width(), logicalSize.height()).adjusted(10.0, 6.0, -10.0, -8.0);
     if (panel.width() < 20.0 || panel.height() < 20.0)
         return;
@@ -301,6 +422,7 @@ void PreviewCanvas::paintSource(QPainter &painter, const QRectF &panel) const
         const QPointF topLeft(imageArea.center().x() - scaled.width() / 2.0,
                               imageArea.center().y() - scaled.height() / 2.0);
         const QRectF target(topLeft, QSizeF(scaled.size()));
+        m_imageRect = target;
 
         painter.fillRect(target, Qt::white);
         painter.drawImage(target, scaled);
@@ -405,6 +527,7 @@ void PreviewCanvas::paintSheet(QPainter &painter, const QRectF &panel) const
         const QRectF figureRect(QPointF(figureArea.center().x() - figureSize.width() / 2.0,
                                         figureArea.center().y() - figureSize.height() / 2.0),
                                 figureSize);
+        m_imageRect = figureRect;
 
         painter.fillRect(figureRect, Qt::white);
         painter.setBrush(Qt::NoBrush);
@@ -527,6 +650,50 @@ void PreviewCanvas::paintDropOverlay(QPainter &painter, const QRectF &panel) con
     painter.drawText(pill, Qt::AlignCenter, pillText);
 }
 
+void PreviewCanvas::paintFocusOverlay(QPainter &painter) const
+{
+    if (!m_hasSource || !m_imageRect.isValid())
+        return;
+
+    const QRectF normalized = m_draggingFocus ? normalizedFocusRect(m_dragStart, m_dragCurrent) : m_focusRect;
+    if (normalized.isEmpty())
+        return;
+    const QRectF rect = widgetRectForFocus(normalized);
+    if (!rect.isValid() || rect.width() < 2.0 || rect.height() < 2.0)
+        return;
+
+    const QColor accent(47, 111, 94);
+    painter.save();
+    painter.setClipRect(m_imageRect);
+    painter.fillRect(rect, QColor(accent.red(), accent.green(), accent.blue(), m_draggingFocus ? 42 : 28));
+
+    QPen pen(accent, m_draggingFocus ? 2.5 : 2.0, m_draggingFocus ? Qt::DashLine : Qt::SolidLine, Qt::RoundCap,
+             Qt::RoundJoin);
+    if (m_draggingFocus)
+        pen.setDashPattern({5.0, 3.0});
+    painter.setPen(pen);
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRect(rect.adjusted(1.0, 1.0, -1.0, -1.0));
+
+    if (!m_draggingFocus) {
+        const QFont font = previewFont(11, QFont::DemiBold);
+        painter.setFont(font);
+        const QFontMetricsF metrics(font);
+        const QString label = tr("Focus");
+        const QSizeF pillSize(metrics.horizontalAdvance(label) + 14.0, metrics.height() + 5.0);
+        const QRectF inner = rect.adjusted(4.0, 4.0, -4.0, -4.0);
+        if (inner.width() >= pillSize.width() && inner.height() >= pillSize.height()) {
+            const QRectF pill(inner.topLeft(), pillSize);
+            QPainterPath pillPath;
+            pillPath.addRoundedRect(pill, pill.height() / 2.0, pill.height() / 2.0);
+            painter.fillPath(pillPath, accent);
+            painter.setPen(Qt::white);
+            painter.drawText(pill, Qt::AlignCenter, label);
+        }
+    }
+    painter.restore();
+}
+
 // ---------------------------------------------------------------------------
 // PreviewPane
 
@@ -569,6 +736,23 @@ PreviewPane::PreviewPane(QWidget *parent)
     m_referenceButton->setToolTip(tr("Show the greyscale tone reference preview."));
 
     bar->addStretch(1);
+
+    m_focusButton = new QPushButton(tr("Focus area"), m_toolbar);
+    m_focusButton->setObjectName(QStringLiteral("modeButton"));
+    m_focusButton->setCheckable(true);
+    m_focusButton->setCursor(Qt::PointingHandCursor);
+    m_focusButton->setFocusPolicy(Qt::TabFocus);
+    m_focusButton->setToolTip(tr("Drag a rectangle over a face or important detail. Focus areas keep finer "
+                                 "regions and thinner shapes."));
+    bar->addWidget(m_focusButton);
+
+    m_clearFocusButton = new QPushButton(tr("Clear"), m_toolbar);
+    m_clearFocusButton->setObjectName(QStringLiteral("toolButton"));
+    m_clearFocusButton->setCursor(Qt::PointingHandCursor);
+    m_clearFocusButton->setFocusPolicy(Qt::TabFocus);
+    m_clearFocusButton->setToolTip(tr("Remove the focus area and return to uniform cleanup."));
+    bar->addWidget(m_clearFocusButton);
+
     m_statusLabel = new QLabel(m_toolbar);
     m_statusLabel->setObjectName(QStringLiteral("previewStatus"));
     m_statusLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -588,9 +772,44 @@ PreviewPane::PreviewPane(QWidget *parent)
         emit viewModeChanged(mode);
     });
     connect(m_canvas, &PreviewCanvas::fileDropped, this, &PreviewPane::fileDropped);
+    connect(m_focusButton, &QPushButton::toggled, this, [this](bool checked) {
+        if (checked && (!m_focusEditingEnabled || !m_hasImage)) {
+            const QSignalBlocker blocker(m_focusButton);
+            m_focusButton->setChecked(false);
+            return;
+        }
+        m_canvas->setFocusToolActive(checked);
+        updateStatus();
+    });
+    connect(m_clearFocusButton, &QPushButton::clicked, this, [this]() {
+        if (m_focusRect.isEmpty())
+            return;
+        m_focusRect = QRectF();
+        m_canvas->setFocusToolActive(false);
+        {
+            const QSignalBlocker blocker(m_focusButton);
+            m_focusButton->setChecked(false);
+        }
+        applyFocusToCanvas();
+        updateFocusUi();
+        updateStatus();
+        emit focusCleared();
+    });
+    connect(m_canvas, &PreviewCanvas::focusRectChanged, this, [this](const QRectF &rect) {
+        m_focusRect = rect;
+        {
+            const QSignalBlocker blocker(m_focusButton);
+            m_focusButton->setChecked(false);
+        }
+        applyFocusToCanvas();
+        updateFocusUi();
+        updateStatus();
+        emit focusChanged(rect);
+    });
 
     m_toolbar->setVisible(false);
     updateModeButtons();
+    updateFocusUi();
     updateStatus();
 }
 
@@ -617,7 +836,11 @@ void PreviewPane::updateStatus()
     QString tooltip;
     bool error = false;
 
-    if (m_canvas->viewMode() == PreviewMode::Source) {
+    if (m_canvas->focusToolActive()) {
+        text = tr("Drag over the face or detail to keep");
+        tooltip = tr("Press and drag on the image to mark a focus rectangle. Focus regions keep finer color "
+                     "detail, less smoothing, and thinner shapes.");
+    } else if (m_canvas->viewMode() == PreviewMode::Source) {
         text = m_busy ? tr("Updating preview\u2026") : tr("Source image");
         tooltip = tr("The original source image. Live results are prepared in the background.");
     } else if (!m_error.isEmpty()) {
@@ -653,11 +876,20 @@ void PreviewPane::setSourceImage(const QImage &preview, const QString &fileName)
     m_busy = false;
     m_refined = false;
     m_error.clear();
+    m_focusEditingEnabled = false;
+    m_focusRect = QRectF();
+    m_canvas->setFocusToolActive(false);
+    {
+        const QSignalBlocker blocker(m_focusButton);
+        m_focusButton->setChecked(false);
+    }
 
     m_toolbar->setVisible(true);
     m_canvas->setSourcePreview(preview, fileName);
+    m_canvas->setFocusRect(QRectF());
     m_canvas->clearSheetScene();
     updateModeButtons();
+    updateFocusUi();
     updateStatus();
 }
 
@@ -667,11 +899,15 @@ void PreviewPane::clearSourceImage()
     m_hasScene = false;
     m_busy = false;
     m_refined = false;
+    m_focusEditingEnabled = false;
+    m_focusRect = QRectF();
     m_error.clear();
+    m_canvas->setFocusToolActive(false);
 
     m_toolbar->setVisible(false);
     m_canvas->clearSourcePreview();
     updateModeButtons();
+    updateFocusUi();
     updateStatus();
 }
 
@@ -712,6 +948,54 @@ void PreviewPane::setViewMode(PreviewMode mode)
 {
     m_canvas->setViewMode(mode);
     updateModeButtons();
+    updateFocusUi();
+    updateStatus();
+}
+
+void PreviewPane::updateFocusUi()
+{
+    if (!m_hasImage || !m_focusEditingEnabled) {
+        m_canvas->setFocusToolActive(false);
+        const QSignalBlocker blocker(m_focusButton);
+        m_focusButton->setChecked(false);
+    } else {
+        const QSignalBlocker blocker(m_focusButton);
+        m_focusButton->setChecked(m_canvas->focusToolActive());
+    }
+    m_focusButton->setEnabled(m_hasImage && m_focusEditingEnabled);
+    m_clearFocusButton->setEnabled(m_hasImage && m_focusEditingEnabled && !m_focusRect.isEmpty());
+}
+
+void PreviewPane::applyFocusToCanvas()
+{
+    m_canvas->setFocusRect((m_hasImage && m_focusEditingEnabled) ? m_focusRect : QRectF());
+}
+
+void PreviewPane::setFocusRect(const QRectF &normalizedRect)
+{
+    QRectF rect = normalizedRect.normalized();
+    rect.setLeft(std::clamp(rect.left(), 0.0, 1.0));
+    rect.setTop(std::clamp(rect.top(), 0.0, 1.0));
+    rect.setRight(std::clamp(rect.right(), 0.0, 1.0));
+    rect.setBottom(std::clamp(rect.bottom(), 0.0, 1.0));
+    if (rect.width() < 0.02 || rect.height() < 0.02)
+        rect = QRectF();
+    m_focusRect = rect;
+    applyFocusToCanvas();
+    updateFocusUi();
+    updateStatus();
+}
+
+void PreviewPane::setFocusEditingEnabled(bool enabled)
+{
+    m_focusEditingEnabled = enabled && m_hasImage;
+    if (!m_focusEditingEnabled) {
+        m_canvas->setFocusToolActive(false);
+        const QSignalBlocker blocker(m_focusButton);
+        m_focusButton->setChecked(false);
+    }
+    applyFocusToCanvas();
+    updateFocusUi();
     updateStatus();
 }
 

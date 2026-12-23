@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <vector>
 
@@ -72,6 +73,41 @@ bool pointInRegionLoops(const RegionGeometry &region, double px, double py)
         }
     }
     return inside;
+}
+
+struct PixelBounds {
+    int minX = 0;
+    int minY = 0;
+    int maxX = 0;
+    int maxY = 0;
+    [[nodiscard]] int width() const { return maxX - minX; }
+    [[nodiscard]] int height() const { return maxY - minY; }
+};
+
+PixelBounds boundsOfRegion(const RegionGeometry &region)
+{
+    int minX = std::numeric_limits<int>::max();
+    int minY = std::numeric_limits<int>::max();
+    int maxX = std::numeric_limits<int>::min();
+    int maxY = std::numeric_limits<int>::min();
+    for (const auto &loop : region.loops) {
+        for (const LatticePoint &p : loop) {
+            minX = std::min(minX, p.x);
+            minY = std::min(minY, p.y);
+            maxX = std::max(maxX, p.x);
+            maxY = std::max(maxY, p.y);
+        }
+    }
+    return PixelBounds{minX, minY, maxX, maxY};
+}
+
+int regionContaining(const VectorDocument &doc, double px, double py)
+{
+    for (std::size_t r = 0; r < doc.regions.size(); ++r) {
+        if (pointInRegionLoops(doc.regions[r], px, py))
+            return static_cast<int>(r);
+    }
+    return -1;
 }
 
 void verifyClosedLoops(const VectorDocument &doc)
@@ -154,6 +190,8 @@ private slots:
     void colorSegmentationPosterizesGradient();
     void colorLoopsTileEveryOriginalPixel();
     void colorToneAssignmentUsesRegionControls();
+    void focusRectPreservesSubtleDetail();
+    void highDetailThinFeatureSurvivesOutsideFocus();
     void toneModePipelineStillWorks();
 };
 
@@ -240,9 +278,11 @@ void CoreTests::quantizationAndFourConnectivity()
     const std::vector<float> tones = {0.0f, 0.1f, 0.34f, 1.0f};
     const Segmentation seg = segmentTones(4, 1, tones, 3, 0.0);
     QCOMPARE(seg.regions.size(), static_cast<std::size_t>(3));
-    QCOMPARE(seg.regions[0].shade, 0);
+    // Shade codes run from light (0 = bare paper) to dark. Luminance tones here are
+    // 0.0, 0.1, 0.34, 1.0, so the darkest pixels get the highest codes.
+    QCOMPARE(seg.regions[0].shade, 2);
     QCOMPARE(seg.regions[1].shade, 1);
-    QCOMPARE(seg.regions[2].shade, 2);
+    QCOMPARE(seg.regions[2].shade, 0);
     QCOMPARE(seg.regionAt, (std::vector<int>{0, 0, 1, 2}));
 
     // Diagonally touching pixels of the same shade are separate 4-connected regions.
@@ -285,8 +325,8 @@ void CoreTests::smallRegionsMergeIntoClosestTone()
     QCOMPARE(regionAt(8, 5), regionAt(10, 5));
     QCOMPARE(regionAt(9, 5), regionAt(29, 5));
     QVERIFY(regionAt(8, 5) != regionAt(0, 5));
-    QCOMPARE(merged.regions[static_cast<std::size_t>(regionAt(8, 5))].shade, 2);
-    QCOMPARE(merged.regions[static_cast<std::size_t>(regionAt(0, 5))].shade, 0);
+    QCOMPARE(merged.regions[static_cast<std::size_t>(regionAt(8, 5))].shade, 0); // dark stripe
+    QCOMPARE(merged.regions[static_cast<std::size_t>(regionAt(0, 5))].shade, 2); // light stripe
 
     int totalArea = 0;
     for (const Region &region : merged.regions) {
@@ -890,14 +930,14 @@ void CoreTests::colorToneAssignmentUsesRegionControls()
     alg.gamma = 1.0;
     alg.autoLevels = false;
     applyColorTones(doc, alg);
-    QCOMPARE(doc.regions[0].shade, 1);
-    QCOMPARE(doc.regions[1].shade, 2);
+    QCOMPARE(doc.regions[0].shade, 2); // darker region -> darker pencil code
+    QCOMPARE(doc.regions[1].shade, 1);
 
     alg.autoLevels = true;
     alg.contrastClipPercent = 0.0;
     applyColorTones(doc, alg);
-    QCOMPARE(doc.regions[0].shade, 0);
-    QCOMPARE(doc.regions[1].shade, 2);
+    QCOMPARE(doc.regions[0].shade, 2); // darkest -> black / highest code
+    QCOMPARE(doc.regions[1].shade, 0); // lightest -> bare paper
     // Raw region lightness is retained so tone-only changes can be reapplied without
     // re-segmenting.
     QCOMPARE(doc.regions[0].meanTone, 0.25);
@@ -906,8 +946,106 @@ void CoreTests::colorToneAssignmentUsesRegionControls()
     alg.shadeLevels = 5;
     applyColorTones(doc, alg);
     QCOMPARE(doc.shadeLevels, 5);
-    QCOMPARE(doc.regions[0].shade, 0);
-    QCOMPARE(doc.regions[1].shade, 4);
+    QCOMPARE(doc.regions[0].shade, 4);
+    QCOMPARE(doc.regions[1].shade, 0);
+}
+
+void CoreTests::focusRectPreservesSubtleDetail()
+{
+    // A skin-colored block with a narrow, slightly darker vertical shading stripe. The stripe
+    // passes the area threshold but is thinner than the normal drawability cleanup limit. It
+    // has low edge contrast, so only the manual focus rectangle should keep it.
+    const int width = 240;
+    const int height = 160;
+    QImage image(width, height, QImage::Format_RGB32);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            QColor color(120, 130, 140);
+            if (x >= 60 && x < 180 && y >= 20 && y < 140)
+                color = QColor(214, 165, 135);
+            if (x >= 117 && x < 123 && y >= 40 && y < 120)
+                color = QColor(201, 152, 125); // subtle: a low-contrast shadow strip
+            image.setPixelColor(x, y, color);
+        }
+    }
+
+    AlgorithmSettings alg;
+    alg.segmentationMode = QStringLiteral("color");
+    alg.workingSize = 400;
+    alg.colorClusters = 8;
+    alg.colorSmoothingPx = 2.0;
+    alg.autoLevels = false;
+    alg.shadeLevels = 5;
+    alg.minRegionPercent = 0.16;
+    alg.boundaryTolerancePx = 0.5;
+    OutputSettings out;
+
+    const PreviewResult plain = generatePreview(image, alg, out);
+    QVERIFY2(plain.error.isEmpty(), qPrintable(plain.error));
+
+    alg.focusX = 108.0 / width;
+    alg.focusY = 32.0 / height;
+    alg.focusWidth = 24.0 / width;
+    alg.focusHeight = 96.0 / height;
+    const PreviewResult focused = generatePreview(image, alg, out);
+    QVERIFY2(focused.error.isEmpty(), qPrintable(focused.error));
+
+    QVERIFY(focused.document != nullptr);
+    QVERIFY(plain.document != nullptr);
+    QVERIFY2(focused.document->regions.size() > plain.document->regions.size(),
+             "The focus rectangle should keep extra detail");
+    QVERIFY(focused.document->chains.size() > plain.document->chains.size());
+
+    const int plainRegion = regionContaining(*plain.document, 120.0, 80.0);
+    const int focusedRegion = regionContaining(*focused.document, 120.0, 80.0);
+    QVERIFY(plainRegion >= 0);
+    QVERIFY(focusedRegion >= 0);
+    const PixelBounds plainBounds = boundsOfRegion(plain.document->regions[static_cast<std::size_t>(plainRegion)]);
+    const PixelBounds focusedBounds = boundsOfRegion(focused.document->regions[static_cast<std::size_t>(focusedRegion)]);
+    QVERIFY2(plainBounds.width() > 50, "Without focus the subtle stripe is absorbed into the face region");
+    QVERIFY2(focusedBounds.width() <= 10, "With focus the subtle stripe survives as its own thin region");
+    QVERIFY(focusedBounds.height() >= 60);
+    QCOMPARE(static_cast<int>(focused.layout.labels.size()) + focused.layout.omittedLabels,
+             static_cast<int>(focused.document->regions.size()));
+}
+
+void CoreTests::highDetailThinFeatureSurvivesOutsideFocus()
+{
+    // A high-contrast thin dark bar (eye/glasses-like) on a skin-colored block. Even without a
+    // manual focus rectangle, the importance-aware cleanup should keep this feature.
+    const int width = 240;
+    const int height = 160;
+    QImage image(width, height, QImage::Format_RGB32);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            QColor color(120, 130, 140);
+            if (x >= 60 && x < 180 && y >= 20 && y < 140)
+                color = QColor(214, 165, 135);
+            if (x >= 117 && x < 123 && y >= 45 && y < 115)
+                color = QColor(35, 30, 28);
+            image.setPixelColor(x, y, color);
+        }
+    }
+
+    AlgorithmSettings alg;
+    alg.segmentationMode = QStringLiteral("color");
+    alg.workingSize = 400;
+    alg.colorClusters = 8;
+    alg.colorSmoothingPx = 0.0;
+    alg.autoLevels = false;
+    alg.shadeLevels = 5;
+    alg.minRegionPercent = 0.16;
+    alg.boundaryTolerancePx = 0.5;
+    OutputSettings out;
+
+    const PreviewResult preview = generatePreview(image, alg, out);
+    QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
+    QVERIFY(preview.document != nullptr);
+    const int region = regionContaining(*preview.document, 120.0, 80.0);
+    QVERIFY(region >= 0);
+    const PixelBounds bounds = boundsOfRegion(preview.document->regions[static_cast<std::size_t>(region)]);
+    QVERIFY2(bounds.width() <= 10, "A high-contrast thin feature should survive without a focus rectangle");
+    QVERIFY(bounds.height() >= 60);
 }
 
 void CoreTests::toneModePipelineStillWorks()

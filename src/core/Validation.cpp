@@ -33,6 +33,32 @@ bool validate(AlgorithmSettings &s)
     changed |= clampTo(s.colorClusters, kMinColorClusters, kMaxColorClusters, defaults.colorClusters);
     changed |= clampTo(s.colorSmoothingPx, kMinColorSmoothingPx, kMaxColorSmoothingPx,
                        defaults.colorSmoothingPx);
+
+    // Normalize the optional focus rectangle. Values below the minimum usable size are
+    // treated as "no focus" so stale coordinates never affect segmentation.
+    constexpr double kMinFocusExtent = 0.02;
+    double fx = std::isfinite(s.focusX) ? s.focusX : 0.0;
+    double fy = std::isfinite(s.focusY) ? s.focusY : 0.0;
+    double fw = std::isfinite(s.focusWidth) ? s.focusWidth : 0.0;
+    double fh = std::isfinite(s.focusHeight) ? s.focusHeight : 0.0;
+    fx = std::clamp(fx, 0.0, 1.0);
+    fy = std::clamp(fy, 0.0, 1.0);
+    fw = std::clamp(fw, 0.0, 1.0 - fx);
+    fh = std::clamp(fh, 0.0, 1.0 - fy);
+    if (fw < kMinFocusExtent || fh < kMinFocusExtent) {
+        fx = 0.0;
+        fy = 0.0;
+        fw = 0.0;
+        fh = 0.0;
+    }
+    if (fx != s.focusX || fy != s.focusY || fw != s.focusWidth || fh != s.focusHeight) {
+        s.focusX = fx;
+        s.focusY = fy;
+        s.focusWidth = fw;
+        s.focusHeight = fh;
+        changed = true;
+    }
+
     changed |= clampTo(s.blurSigma, kMinBlurSigma, kMaxBlurSigma, defaults.blurSigma);
     changed |= clampTo(s.contrastClipPercent, kMinContrastClipPercent, kMaxContrastClipPercent,
                        defaults.contrastClipPercent);

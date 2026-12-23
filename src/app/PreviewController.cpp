@@ -41,6 +41,12 @@ PreviewController::~PreviewController()
 
 bool PreviewController::sameAlgorithm(const AlgorithmSettings &a, const AlgorithmSettings &b)
 {
+    return sameToneShapeAlgorithm(a, b) && a.focusX == b.focusX && a.focusY == b.focusY
+           && a.focusWidth == b.focusWidth && a.focusHeight == b.focusHeight;
+}
+
+bool PreviewController::sameToneShapeAlgorithm(const AlgorithmSettings &a, const AlgorithmSettings &b)
+{
     return a.segmentationMode == b.segmentationMode && a.workingSize == b.workingSize
            && a.colorClusters == b.colorClusters && a.colorSmoothingPx == b.colorSmoothingPx
            && a.blurSigma == b.blurSigma && a.autoLevels == b.autoLevels
@@ -58,7 +64,9 @@ bool PreviewController::sameToneSettings(const AlgorithmSettings &a, const Algor
 bool PreviewController::sameColorShapeSettings(const AlgorithmSettings &a, const AlgorithmSettings &b)
 {
     return a.colorClusters == b.colorClusters && a.colorSmoothingPx == b.colorSmoothingPx
-           && a.minRegionPercent == b.minRegionPercent && a.boundaryTolerancePx == b.boundaryTolerancePx;
+           && a.minRegionPercent == b.minRegionPercent && a.boundaryTolerancePx == b.boundaryTolerancePx
+           && a.focusX == b.focusX && a.focusY == b.focusY && a.focusWidth == b.focusWidth
+           && a.focusHeight == b.focusHeight;
 }
 
 bool PreviewController::sameLayoutSettings(const OutputSettings &a, const OutputSettings &b)
@@ -89,8 +97,10 @@ bool PreviewController::cacheMatchesCurrentShapes() const
         return false;
 
     if (cached.segmentationMode != QLatin1String("color")) {
-        // In Tone bands mode every algorithm field, including tone settings, affects geometry.
-        return sameAlgorithm(cached, m_algorithm) || sameAlgorithm(cached, draftAlgorithm(m_algorithm));
+        // In Tone bands mode every algorithm field except the (ignored) focus rectangle
+        // affects geometry, including tone settings.
+        return sameToneShapeAlgorithm(cached, m_algorithm)
+               || sameToneShapeAlgorithm(cached, draftAlgorithm(m_algorithm));
     }
 
     const bool workingSizeOk = cached.workingSize == m_algorithm.workingSize

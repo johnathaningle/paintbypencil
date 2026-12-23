@@ -139,6 +139,23 @@ MainWindow::MainWindow(QWidget *parent)
         m_settings.ui.previewMode = name;
         scheduleSave();
     });
+    connect(m_previewPane, &PreviewPane::focusChanged, this, [this](const QRectF &rect) {
+        m_settings.algorithm.focusX = rect.left();
+        m_settings.algorithm.focusY = rect.top();
+        m_settings.algorithm.focusWidth = rect.width();
+        m_settings.algorithm.focusHeight = rect.height();
+        validate(m_settings.algorithm);
+        m_previewController->setSettings(m_settings.algorithm, m_settings.output);
+        statusBar()->showMessage(tr("Focus area set. Details inside it keep finer regions and thinner shapes."), 6000);
+    });
+    connect(m_previewPane, &PreviewPane::focusCleared, this, [this]() {
+        m_settings.algorithm.focusX = 0.0;
+        m_settings.algorithm.focusY = 0.0;
+        m_settings.algorithm.focusWidth = 0.0;
+        m_settings.algorithm.focusHeight = 0.0;
+        m_previewController->setSettings(m_settings.algorithm, m_settings.output);
+        statusBar()->showMessage(tr("Focus area cleared."), 4000);
+    });
 
     applySettingsToControls();
     connectControls();
@@ -441,6 +458,10 @@ void MainWindow::applyStyles()
         QPushButton#modeButton:checked { background: #2f6f5e; color: #ffffff; }
         QPushButton#modeButton:checked:hover { background: #285f50; }
         QPushButton#modeButton:disabled { color: #a8aeaa; }
+        QPushButton#toolButton { background: transparent; color: #4e5651; border: 1px solid #cfd4d0;
+                                 border-radius: 6px; padding: 5px 10px; min-height: 22px; }
+        QPushButton#toolButton:hover { background: #eef1ee; }
+        QPushButton#toolButton:disabled { color: #a8aeaa; border-color: #e1e4e1; }
         QLabel#previewStatus { color: #69706b; font-size: 9pt; padding-right: 4px; }
         QStatusBar { background: #eeeeea; color: #3d423f; }
     )"));
@@ -485,6 +506,8 @@ void MainWindow::applyModeUi()
     m_colorSmoothing->setVisible(colorMode);
     m_blurLabel->setVisible(!colorMode);
     m_blurSigma->setVisible(!colorMode);
+    if (m_previewPane)
+        m_previewPane->setFocusEditingEnabled(colorMode && !m_sourceImage.isNull());
 }
 
 void MainWindow::connectControls()
@@ -652,6 +675,12 @@ bool MainWindow::loadImageFile(const QString &path)
     m_sourceImage = image;
     m_sourcePath = info.absoluteFilePath();
 
+    // The focus rectangle is image-specific, so a newly loaded image starts without one.
+    m_settings.algorithm.focusX = 0.0;
+    m_settings.algorithm.focusY = 0.0;
+    m_settings.algorithm.focusWidth = 0.0;
+    m_settings.algorithm.focusHeight = 0.0;
+
     QImage preview = image;
     const int longest = std::max(preview.width(), preview.height());
     if (longest > kPreviewLimit) {
@@ -661,6 +690,7 @@ bool MainWindow::loadImageFile(const QString &path)
                                  Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     }
     m_previewPane->setSourceImage(preview, info.fileName());
+    applyModeUi(); // enables the focus tool for Color shapes now that an image is loaded
     m_previewController->setSettings(m_settings.algorithm, m_settings.output);
     m_previewController->setSource(image);
 
@@ -787,6 +817,8 @@ void MainWindow::restoreDefaults()
         return;
     m_settings.algorithm = AlgorithmSettings{};
     m_settings.output = OutputSettings{};
+    m_previewPane->setFocusEditingEnabled(false);
+    m_previewPane->setFocusRect(QRectF());
     applySettingsToControls();
     m_previewController->setSettings(m_settings.algorithm, m_settings.output);
     scheduleSave();

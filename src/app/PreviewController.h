@@ -114,6 +114,7 @@ private:
     [[nodiscard]] int effectiveLongest(int configuredWorkingSize) const;
     [[nodiscard]] AlgorithmSettings draftAlgorithm(const AlgorithmSettings &algorithm) const;
     static bool sameAlgorithm(const AlgorithmSettings &a, const AlgorithmSettings &b);
+    static bool sameToneShapeAlgorithm(const AlgorithmSettings &a, const AlgorithmSettings &b);
     static bool sameToneSettings(const AlgorithmSettings &a, const AlgorithmSettings &b);
     static bool sameColorShapeSettings(const AlgorithmSettings &a, const AlgorithmSettings &b);
     static bool sameLayoutSettings(const OutputSettings &a, const OutputSettings &b);

@@ -8,6 +8,7 @@
 
 #include <QtTest>
 
+#include <cmath>
 #include <limits>
 
 using namespace pencil;
@@ -224,6 +225,29 @@ void SettingsTests::validationReplacesNonFiniteNumbers()
     QCOMPARE(alg.gamma, AlgorithmSettings{}.gamma);
     QCOMPARE(alg.minRegionPercent, AlgorithmSettings{}.minRegionPercent);
     QCOMPARE(alg.workingSize, kMinWorkingSize);
+
+    AlgorithmSettings focus;
+    focus.focusX = 0.8;
+    focus.focusY = 0.9;
+    focus.focusWidth = 0.5;
+    focus.focusHeight = 0.5;
+    QVERIFY(validate(focus));
+    QVERIFY(std::abs(focus.focusX - 0.8) < 1e-12);
+    QVERIFY(std::abs(focus.focusY - 0.9) < 1e-12);
+    QVERIFY(std::abs(focus.focusWidth - 0.2) < 1e-12);
+    QVERIFY(std::abs(focus.focusHeight - 0.1) < 1e-12);
+    QVERIFY(!validate(focus));
+
+    AlgorithmSettings tinyFocus;
+    tinyFocus.focusX = 0.4;
+    tinyFocus.focusY = 0.4;
+    tinyFocus.focusWidth = 0.01;
+    tinyFocus.focusHeight = 0.4;
+    QVERIFY(validate(tinyFocus));
+    QCOMPARE(tinyFocus.focusX, 0.0);
+    QCOMPARE(tinyFocus.focusY, 0.0);
+    QCOMPARE(tinyFocus.focusWidth, 0.0);
+    QCOMPARE(tinyFocus.focusHeight, 0.0);
 
     OutputSettings out;
     out.paper = QStringLiteral("poster");

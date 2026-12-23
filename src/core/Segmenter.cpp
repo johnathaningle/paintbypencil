@@ -239,7 +239,7 @@ Segmentation segmentTones(int width, int height, const std::vector<float> &tones
     const std::size_t count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
     std::vector<uint8_t> shades(count);
     for (std::size_t p = 0; p < count; ++p)
-        shades[p] = static_cast<uint8_t>(quantize(tones[p], shadeLevels));
+        shades[p] = static_cast<uint8_t>(quantize(1.0 - static_cast<double>(tones[p]), shadeLevels));
 
     const double threshold = std::max(0.0, minRegionPercent) / 100.0
                              * static_cast<double>(count);
@@ -406,7 +406,7 @@ Segmentation segmentTones(int width, int height, const std::vector<float> &tones
             if (areaAggregate[static_cast<std::size_t>(i)] > 0) {
                 const double mean = sumAggregate[static_cast<std::size_t>(i)]
                                     / static_cast<double>(areaAggregate[static_cast<std::size_t>(i)]);
-                rootShade[static_cast<std::size_t>(i)] = static_cast<uint8_t>(quantize(mean, shadeLevels));
+                rootShade[static_cast<std::size_t>(i)] = static_cast<uint8_t>(quantize(1.0 - mean, shadeLevels));
             }
         }
         for (std::size_t p = 0; p < count; ++p) {

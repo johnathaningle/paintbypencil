@@ -6,6 +6,7 @@
 #include <QDropEvent>
 #include <QLabel>
 #include <QMimeData>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QUrl>
 
@@ -54,6 +55,16 @@ std::shared_ptr<const SheetScene> makeScene()
     return scene;
 }
 
+QPushButton *findButtonByText(PreviewPane &pane, const QString &text)
+{
+    const auto buttons = pane.findChildren<QPushButton *>();
+    for (QPushButton *button : buttons) {
+        if (button->text() == text)
+            return button;
+    }
+    return nullptr;
+}
+
 int distinctColorCount(const QImage &image)
 {
     QSet<QRgb> colors;
@@ -75,6 +86,7 @@ private slots:
     void canvasRejectsRemoteUrls();
     void paneTracksSourceModesAndSheetScene();
     void paneRendersAllPreviewModesOffscreen();
+    void focusToolEmitsNormalizedRectangleAndClears();
 };
 
 void UiTests::canvasAcceptsLocalFileAndPaneForwardsPath()
@@ -199,6 +211,72 @@ void UiTests::paneRendersAllPreviewModesOffscreen()
         QVERIFY(rendered.height() > 300);
         QVERIFY2(distinctColorCount(rendered) > 3, "The preview mode should paint visible content");
     }
+
+    pane.hide();
+}
+
+void UiTests::focusToolEmitsNormalizedRectangleAndClears()
+{
+    PreviewPane pane;
+    pane.resize(900, 650);
+    pane.show();
+    QCoreApplication::processEvents();
+
+    pane.setSourceImage(makeBlocksImage(), QStringLiteral("blocks.png"));
+    const std::shared_ptr<const SheetScene> scene = makeScene();
+    QVERIFY(scene != nullptr);
+    pane.setSheetScene(scene, true);
+    pane.setFocusEditingEnabled(true);
+    pane.grab(); // force the first paint so the image/figure rectangle is known
+    QCoreApplication::processEvents();
+
+    QPushButton *focusButton = findButtonByText(pane, QStringLiteral("Focus area"));
+    QPushButton *clearButton = findButtonByText(pane, QStringLiteral("Clear"));
+    QVERIFY(focusButton != nullptr);
+    QVERIFY(clearButton != nullptr);
+    QVERIFY(focusButton->isEnabled());
+    QVERIFY(!focusButton->isChecked());
+    QVERIFY(!clearButton->isEnabled());
+
+    QSignalSpy focusSpy(&pane, &PreviewPane::focusChanged);
+    QSignalSpy clearSpy(&pane, &PreviewPane::focusCleared);
+
+    QTest::mouseClick(focusButton, Qt::LeftButton);
+    QVERIFY(focusButton->isChecked());
+    PreviewCanvas *canvas = pane.canvas();
+    QVERIFY(canvas->focusToolActive());
+
+    const QPoint center = canvas->rect().center();
+    const QPoint start(center.x() - 50, center.y() - 30);
+    const QPoint end(center.x() + 50, center.y() + 30);
+    QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, start);
+    QTest::mouseMove(canvas, end);
+    QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, end);
+
+    QCOMPARE(focusSpy.count(), 1);
+    const QRectF normalized = focusSpy.at(0).at(0).toRectF();
+    QVERIFY(normalized.width() > 0.03 && normalized.width() < 0.8);
+    QVERIFY(normalized.height() > 0.03 && normalized.height() < 0.8);
+    QVERIFY(normalized.left() >= 0.0 && normalized.top() >= 0.0);
+    QVERIFY(normalized.right() <= 1.0 && normalized.bottom() <= 1.0);
+    QVERIFY(!pane.focusRect().isEmpty());
+    QVERIFY(!canvas->focusToolActive());
+    QVERIFY(!focusButton->isChecked());
+    QVERIFY(clearButton->isEnabled());
+    QVERIFY(!pane.grab().isNull()); // paints the focus overlay
+
+    QTest::mouseClick(clearButton, Qt::LeftButton);
+    QCOMPARE(clearSpy.count(), 1);
+    QVERIFY(pane.focusRect().isEmpty());
+    QVERIFY(!clearButton->isEnabled());
+
+    // Focus is only offered in Color shapes mode with an image loaded.
+    QTest::mouseClick(focusButton, Qt::LeftButton);
+    QVERIFY(canvas->focusToolActive());
+    pane.setFocusEditingEnabled(false);
+    QVERIFY(!canvas->focusToolActive());
+    QVERIFY(!focusButton->isEnabled());
+    QVERIFY(!clearButton->isEnabled());
 
     pane.hide();
 }

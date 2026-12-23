@@ -12,6 +12,12 @@ struct AlgorithmSettings {
     int workingSize = 1600;              // longest side of the working image, px
     int colorClusters = 16;              // color palette size for Color shapes, 6..32
     double colorSmoothingPx = 2.0;       // edge-preserving smoothing radius for Color shapes
+    // Optional detail-focus rectangle in normalized image coordinates (0..1). Zero width or
+    // height means no focus. This is image-specific and is not stored in the settings file.
+    double focusX = 0.0;
+    double focusY = 0.0;
+    double focusWidth = 0.0;
+    double focusHeight = 0.0;
     double blurSigma = 1.0;              // Gaussian pre-blur, Tone bands only, working px
     bool autoLevels = true;
     double contrastClipPercent = 0.5;    // clipped at each end before stretching

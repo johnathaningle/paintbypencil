@@ -19,6 +19,21 @@ constexpr int kMaxSamplePixels = 24000;
 constexpr int kMeanShiftIterations = 20;
 constexpr int kHistogramBins = 65536;
 
+// Luminance is weighted more heavily than chroma so pencil-oriented regions follow facial
+// planes and shading instead of small skin-temperature changes.
+constexpr float kLightnessWeight = 1.6f;
+
+// Importance-aware cleanup thresholds. Regions inside the focus rectangle keep much smaller
+// areas and may be thinner; high-edge regions outside it get a partial exemption. Protected
+// regions can remain unnumbered, but keep their outlines.
+constexpr double kFocusFraction = 0.15;
+constexpr double kFocusAreaFactor = 0.15;
+constexpr double kHighDetailAreaFactor = 0.45;
+constexpr double kFocusThicknessFactor = 0.25;
+constexpr double kHighDetailThicknessFactor = 0.45;
+constexpr float kHighDetailEdge = 9.0f;
+constexpr int kFocusSamplePercent = 55;
+
 struct LabBuffers {
     int width = 0;
     int height = 0;
@@ -26,6 +41,39 @@ struct LabBuffers {
     std::vector<float> a;
     std::vector<float> b;
 };
+
+struct PixelRect {
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+
+    [[nodiscard]] bool valid() const { return x1 > x0 && y1 > y0; }
+    [[nodiscard]] int width() const { return std::max(0, x1 - x0); }
+    [[nodiscard]] int height() const { return std::max(0, y1 - y0); }
+    [[nodiscard]] std::size_t pixelCount() const
+    {
+        return static_cast<std::size_t>(width()) * static_cast<std::size_t>(height());
+    }
+    [[nodiscard]] bool contains(int x, int y) const
+    {
+        return valid() && x >= x0 && x < x1 && y >= y0 && y < y1;
+    }
+};
+
+PixelRect focusPixelRect(const AlgorithmSettings &settings, int width, int height)
+{
+    PixelRect rect;
+    if (settings.focusWidth <= 0.0 || settings.focusHeight <= 0.0)
+        return rect;
+    rect.x0 = std::clamp(static_cast<int>(std::lround(settings.focusX * width)), 0, width);
+    rect.y0 = std::clamp(static_cast<int>(std::lround(settings.focusY * height)), 0, height);
+    rect.x1 = std::clamp(static_cast<int>(std::lround((settings.focusX + settings.focusWidth) * width)), 0, width);
+    rect.y1 = std::clamp(static_cast<int>(std::lround((settings.focusY + settings.focusHeight) * height)), 0, height);
+    if (rect.x1 <= rect.x0 || rect.y1 <= rect.y0)
+        rect = PixelRect{};
+    return rect;
+}
 
 float labCurve(float value)
 {
@@ -208,10 +256,57 @@ struct LabValue {
 
 float distanceSquared(const LabValue &x, const LabValue &y)
 {
-    const float dL = x.L - y.L;
+    const float dL = (x.L - y.L) * kLightnessWeight;
     const float da = x.a - y.a;
     const float db = x.b - y.b;
     return dL * dL + da * da + db * db;
+}
+
+double meanColorDistanceSquared(double L1, double a1, double b1, double L2, double a2, double b2)
+{
+    const double dL = (L1 - L2) * static_cast<double>(kLightnessWeight);
+    const double da = a1 - a2;
+    const double db = b1 - b2;
+    return dL * dL + da * da + db * db;
+}
+
+// Local Lab-lightness gradient magnitude. Used to protect fine, high-contrast features even
+// when they lie outside the manual focus rectangle.
+std::vector<float> computeEdgeStrength(const LabBuffers &lab)
+{
+    const int width = lab.width;
+    const int height = lab.height;
+    std::vector<float> edges(lab.L.size(), 0.0f);
+    for (int y = 0; y < height; ++y) {
+        const int ym = std::max(0, y - 1);
+        const int yp = std::min(height - 1, y + 1);
+        const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
+        const std::size_t rowUp = static_cast<std::size_t>(yp) * static_cast<std::size_t>(width);
+        const std::size_t rowDown = static_cast<std::size_t>(ym) * static_cast<std::size_t>(width);
+        for (int x = 0; x < width; ++x) {
+            const int xm = std::max(0, x - 1);
+            const int xp = std::min(width - 1, x + 1);
+            const float gx = 0.5f * (lab.L[row + static_cast<std::size_t>(xp)] - lab.L[row + static_cast<std::size_t>(xm)]);
+            const float gy = 0.5f * (lab.L[rowUp + static_cast<std::size_t>(x)] - lab.L[rowDown + static_cast<std::size_t>(x)]);
+            edges[row + static_cast<std::size_t>(x)] = std::sqrt(gx * gx + gy * gy);
+        }
+    }
+    return edges;
+}
+
+void restoreFocusDetail(LabBuffers &filtered, const LabBuffers &original, const PixelRect &focus)
+{
+    if (!focus.valid())
+        return;
+    for (int y = focus.y0; y < focus.y1; ++y) {
+        const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(filtered.width);
+        for (int x = focus.x0; x < focus.x1; ++x) {
+            const std::size_t p = row + static_cast<std::size_t>(x);
+            filtered.L[p] = original.L[p];
+            filtered.a[p] = original.a[p];
+            filtered.b[p] = original.b[p];
+        }
+    }
 }
 
 struct DeterministicRandom {
@@ -236,14 +331,42 @@ struct DeterministicRandom {
     }
 };
 
-std::vector<LabValue> buildSamples(const LabBuffers &lab)
+void appendSamplesInRect(const LabBuffers &lab, const PixelRect &rect, std::size_t target,
+                         std::vector<LabValue> &samples)
 {
-    const std::size_t total = lab.L.size();
-    const std::size_t step = std::max<std::size_t>(1, total / static_cast<std::size_t>(kMaxSamplePixels));
-    std::vector<LabValue> samples;
-    samples.reserve(std::min<std::size_t>(total, static_cast<std::size_t>(kMaxSamplePixels) + 1));
-    for (std::size_t p = 0; p < total; p += step)
+    const int rectWidth = rect.width();
+    const std::size_t area = rect.pixelCount();
+    if (target == 0 || area == 0)
+        return;
+    const std::size_t step = std::max<std::size_t>(1, area / target);
+    for (std::size_t local = 0; local < area; local += step) {
+        const int lx = static_cast<int>(local % static_cast<std::size_t>(rectWidth));
+        const int ly = static_cast<int>(local / static_cast<std::size_t>(rectWidth));
+        const std::size_t p = static_cast<std::size_t>(rect.y0 + ly) * static_cast<std::size_t>(lab.width)
+                              + static_cast<std::size_t>(rect.x0 + lx);
         samples.push_back(LabValue{lab.L[p], lab.a[p], lab.b[p]});
+    }
+}
+
+std::vector<LabValue> buildSamples(const LabBuffers &lab, const PixelRect &focus)
+{
+    const int width = lab.width;
+    const int height = lab.height;
+    const std::size_t total = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    std::vector<LabValue> samples;
+    samples.reserve(static_cast<std::size_t>(kMaxSamplePixels) + 16);
+
+    if (!focus.valid()) {
+        appendSamplesInRect(lab, PixelRect{0, 0, width, height}, kMaxSamplePixels, samples);
+    } else {
+        // Reserve most of the sample budget for the focus rectangle so k-means++ places more
+        // color groups on faces/details, while keeping a global sample for the surroundings.
+        const std::size_t focusBudget = static_cast<std::size_t>(kMaxSamplePixels * kFocusSamplePercent / 100);
+        const std::size_t globalBudget = static_cast<std::size_t>(kMaxSamplePixels) - focusBudget;
+        appendSamplesInRect(lab, PixelRect{0, 0, width, height}, globalBudget, samples);
+        appendSamplesInRect(lab, focus, focusBudget, samples);
+    }
+
     if (samples.empty() && total > 0)
         samples.push_back(LabValue{lab.L[0], lab.a[0], lab.b[0]});
     return samples;
@@ -377,6 +500,8 @@ struct ConnectedComponent {
     double sumL = 0.0;
     double sumA = 0.0;
     double sumB = 0.0;
+    double sumEdge = 0.0;
+    int focusPixels = 0;
 };
 
 struct ComponentPass {
@@ -384,7 +509,8 @@ struct ComponentPass {
     std::vector<ConnectedComponent> components;
 };
 
-ComponentPass buildComponents(const std::vector<uint8_t> &palette, const LabBuffers &lab)
+ComponentPass buildComponents(const std::vector<uint8_t> &palette, const LabBuffers &lab,
+                               const std::vector<float> &edgeStrength, const PixelRect &focus)
 {
     const int width = lab.width;
     const int height = lab.height;
@@ -411,9 +537,12 @@ ComponentPass buildComponents(const std::vector<uint8_t> &palette, const LabBuff
             component.sumL += lab.L[index];
             component.sumA += lab.a[index];
             component.sumB += lab.b[index];
+            component.sumEdge += edgeStrength[index];
 
             const int x = p % width;
             const int y = p / width;
+            if (focus.contains(x, y))
+                ++component.focusPixels;
             const auto visit = [&](int neighbour) {
                 const std::size_t ni = static_cast<std::size_t>(neighbour);
                 if (pass.labels[ni] == -1 && palette[ni] == paletteLabel) {
@@ -441,6 +570,8 @@ struct MergeNode {
     double sumL = 0.0;
     double sumA = 0.0;
     double sumB = 0.0;
+    double sumEdge = 0.0;
+    int focusPixels = 0;
     std::map<int, int> adjacency;
 };
 
@@ -449,6 +580,8 @@ struct RegionWork {
     double sumL = 0.0;
     double sumA = 0.0;
     double sumB = 0.0;
+    double sumEdge = 0.0;
+    int focusPixels = 0;
 };
 
 std::vector<float> maxInscribedDistances(const std::vector<int> &regionAt, int width, int height, int regionCount)
@@ -537,10 +670,25 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
     result.height = height;
     result.shadeLevels = alg.shadeLevels;
 
-    LabBuffers lab = convertToLab(image);
-    smoothLab(lab, alg.colorSmoothingPx);
+    const PixelRect focus = focusPixelRect(alg, width, height);
+    const bool focusActive = focus.valid();
 
-    const std::vector<LabValue> samples = buildSamples(lab);
+    // Smooth outside the focus rectangle. Inside it, keep the original Lab samples so fine
+    // facial detail is not blurred away; edges are measured from the smoothed copy.
+    LabBuffers lab = convertToLab(image);
+    std::vector<float> edgeStrength;
+    if (focusActive && alg.colorSmoothingPx > 0.0) {
+        LabBuffers filtered = lab;
+        smoothLab(filtered, alg.colorSmoothingPx);
+        edgeStrength = computeEdgeStrength(filtered);
+        restoreFocusDetail(filtered, lab, focus);
+        lab = std::move(filtered);
+    } else {
+        smoothLab(lab, alg.colorSmoothingPx);
+        edgeStrength = computeEdgeStrength(lab);
+    }
+
+    const std::vector<LabValue> samples = buildSamples(lab, focus);
     const std::vector<LabValue> centroids = clusterColors(samples, alg.colorClusters);
     if (centroids.empty())
         return result;
@@ -548,11 +696,12 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
     std::vector<uint8_t> palette;
     assignPalette(lab, centroids, palette);
 
-    ComponentPass pass = buildComponents(palette, lab);
+    ComponentPass pass = buildComponents(palette, lab, edgeStrength, focus);
     const int componentCount = static_cast<int>(pass.components.size());
 
-    // Build merge nodes, perform area cleanup by color distance, then assemble the result.
-    const double threshold = std::max(0.0, alg.minRegionPercent) / 100.0 * static_cast<double>(count);
+    // Build merge nodes and merge small regions by weighted Lab color distance. Unlike Tone
+    // bands, adjacent regions are not merged just because they will share a pencil shade.
+    const double baseAreaThreshold = std::max(0.0, alg.minRegionPercent) / 100.0 * static_cast<double>(count);
     std::vector<int> pixelComponent = pass.labels;
     std::vector<MergeNode> nodes(static_cast<std::size_t>(componentCount));
     for (int i = 0; i < componentCount; ++i) {
@@ -563,6 +712,8 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
         node.sumL = component.sumL;
         node.sumA = component.sumA;
         node.sumB = component.sumB;
+        node.sumEdge = component.sumEdge;
+        node.focusPixels = component.focusPixels;
     }
     const auto addBoundary = [&](int a, int b) {
         if (a == b)
@@ -594,12 +745,25 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
         return root;
     };
 
-    if (threshold > 0.0 && componentCount > 1) {
+    // Focus regions and high-edge regions are allowed to be smaller before area cleanup.
+    const auto areaThresholdFor = [&](const MergeNode &node) {
+        if (baseAreaThreshold <= 0.0 || node.area <= 0)
+            return baseAreaThreshold;
+        double factor = 1.0;
+        if (focusActive && static_cast<double>(node.focusPixels) >= kFocusFraction * static_cast<double>(node.area))
+            factor = std::min(factor, kFocusAreaFactor);
+        if (node.sumEdge / static_cast<double>(node.area) >= static_cast<double>(kHighDetailEdge))
+            factor = std::min(factor, kHighDetailAreaFactor);
+        return baseAreaThreshold * factor;
+    };
+
+    if (baseAreaThreshold > 0.0 && componentCount > 1) {
         using QueueItem = std::pair<int, int>; // (area, node id)
         std::priority_queue<QueueItem, std::vector<QueueItem>, std::greater<QueueItem>> queue;
         for (int i = 0; i < componentCount; ++i) {
-            if (static_cast<double>(nodes[static_cast<std::size_t>(i)].area) < threshold)
-                queue.emplace(nodes[static_cast<std::size_t>(i)].area, i);
+            const MergeNode &node = nodes[static_cast<std::size_t>(i)];
+            if (static_cast<double>(node.area) < areaThresholdFor(node))
+                queue.emplace(node.area, i);
         }
 
         int rootCount = componentCount;
@@ -622,10 +786,14 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
             keepNode.sumL += otherNode.sumL;
             keepNode.sumA += otherNode.sumA;
             keepNode.sumB += otherNode.sumB;
+            keepNode.sumEdge += otherNode.sumEdge;
+            keepNode.focusPixels += otherNode.focusPixels;
             otherNode.area = 0;
             otherNode.sumL = 0.0;
             otherNode.sumA = 0.0;
             otherNode.sumB = 0.0;
+            otherNode.sumEdge = 0.0;
+            otherNode.focusPixels = 0;
             otherNode.adjacency.clear();
         };
 
@@ -635,8 +803,8 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
             MergeNode &node = nodes[static_cast<std::size_t>(id)];
             if (node.parent != id)
                 continue;
-            if (static_cast<double>(node.area) >= threshold)
-                break;
+            if (static_cast<double>(node.area) >= areaThresholdFor(node))
+                continue;
             if (node.adjacency.empty())
                 continue;
             Q_UNUSED(queuedArea);
@@ -654,10 +822,9 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
                 const MergeNode &other = nodes[static_cast<std::size_t>(neighbour)];
                 if (other.area <= 0)
                     continue;
-                const double dL = ownL - other.sumL / static_cast<double>(other.area);
-                const double dA = ownA - other.sumA / static_cast<double>(other.area);
-                const double dB = ownB - other.sumB / static_cast<double>(other.area);
-                const double distance = dL * dL + dA * dA + dB * dB;
+                const double distance = meanColorDistanceSquared(
+                    ownL, ownA, ownB, other.sumL / static_cast<double>(other.area),
+                    other.sumA / static_cast<double>(other.area), other.sumB / static_cast<double>(other.area));
                 constexpr double epsilon = 1e-12;
                 if (best < 0 || distance < bestDistance - epsilon
                     || (std::abs(distance - bestDistance) <= epsilon
@@ -672,8 +839,10 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
 
             absorb(best, id);
             --rootCount;
-            if (static_cast<double>(nodes[static_cast<std::size_t>(best)].area) < threshold)
+            if (static_cast<double>(nodes[static_cast<std::size_t>(best)].area)
+                < areaThresholdFor(nodes[static_cast<std::size_t>(best)])) {
                 queue.emplace(nodes[static_cast<std::size_t>(best)].area, best);
+            }
         }
     }
 
@@ -687,16 +856,26 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
         if (regionIndex < 0) {
             regionIndex = static_cast<int>(work.size());
             const MergeNode &node = nodes[static_cast<std::size_t>(root)];
-            work.push_back(RegionWork{node.area, node.sumL, node.sumA, node.sumB});
+            work.push_back(RegionWork{node.area, node.sumL, node.sumA, node.sumB, node.sumEdge, node.focusPixels});
         }
         result.regionAt[p] = regionIndex;
     }
 
-    // Drawability cleanup: merge regions that cannot contain a disk of roughly the thickness
-    // needed for a legible label at print scale. This removes long narrow slivers that the
-    // area threshold alone would keep. Repeated because merges change a region's thickness.
-    const double thicknessThresholdPx = 0.012 * static_cast<double>(std::max(width, height));
-    for (int pass = 0; pass < 8; ++pass) {
+    // Drawability cleanup: merge slivers unless they are focus or high-detail regions, which
+    // are allowed to be thinner so eyes, lips, glasses, and similar features survive.
+    const double baseThicknessThresholdPx = 0.012 * static_cast<double>(std::max(width, height));
+    const auto thicknessThresholdFor = [&](const RegionWork &region) {
+        if (region.area <= 0)
+            return baseThicknessThresholdPx;
+        double factor = 1.0;
+        if (focusActive && static_cast<double>(region.focusPixels) >= kFocusFraction * static_cast<double>(region.area))
+            factor = std::min(factor, kFocusThicknessFactor);
+        if (region.sumEdge / static_cast<double>(region.area) >= static_cast<double>(kHighDetailEdge))
+            factor = std::min(factor, kHighDetailThicknessFactor);
+        return baseThicknessThresholdPx * factor;
+    };
+
+    for (int passIndex = 0; passIndex < 10; ++passIndex) {
         const int regionCount = static_cast<int>(work.size());
         if (regionCount <= 1)
             break;
@@ -723,7 +902,7 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
         std::vector<uint8_t> thin(static_cast<std::size_t>(regionCount), 0);
         bool anyThin = false;
         for (int i = 0; i < regionCount; ++i) {
-            if (static_cast<double>(maxDistance[static_cast<std::size_t>(i)]) < thicknessThresholdPx) {
+            if (static_cast<double>(maxDistance[static_cast<std::size_t>(i)]) < thicknessThresholdFor(work[static_cast<std::size_t>(i)])) {
                 thin[static_cast<std::size_t>(i)] = 1;
                 anyThin = true;
             }
@@ -747,10 +926,9 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
                 const RegionWork &other = work[static_cast<std::size_t>(neighbour)];
                 if (other.area <= 0)
                     continue;
-                const double dL = ownL - other.sumL / static_cast<double>(other.area);
-                const double dA = ownA - other.sumA / static_cast<double>(other.area);
-                const double dB = ownB - other.sumB / static_cast<double>(other.area);
-                const double distance = dL * dL + dA * dA + dB * dB;
+                const double distance = meanColorDistanceSquared(
+                    ownL, ownA, ownB, other.sumL / static_cast<double>(other.area),
+                    other.sumA / static_cast<double>(other.area), other.sumB / static_cast<double>(other.area));
                 constexpr double epsilon = 1e-12;
                 if (best < 0 || distance < bestDistance - epsilon
                     || (std::abs(distance - bestDistance) <= epsilon
@@ -803,6 +981,8 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
             target.sumL += work[static_cast<std::size_t>(i)].sumL;
             target.sumA += work[static_cast<std::size_t>(i)].sumA;
             target.sumB += work[static_cast<std::size_t>(i)].sumB;
+            target.sumEdge += work[static_cast<std::size_t>(i)].sumEdge;
+            target.focusPixels += work[static_cast<std::size_t>(i)].focusPixels;
         }
 
         std::vector<int> rootToNew(static_cast<std::size_t>(regionCount), -1);
@@ -910,7 +1090,9 @@ void applyColorTones(VectorDocument &document, const AlgorithmSettings &settings
         double tone = std::clamp((std::clamp(region.meanTone, 0.0, 1.0) - low) / range, 0.0, 1.0);
         if (alg.gamma != 1.0)
             tone = std::pow(tone, exponent);
-        const long shade = std::lround(tone * static_cast<double>(alg.shadeLevels - 1));
+        // Light tones map to low shade codes (bare paper / light pencils); dark tones map to
+        // high shade codes (dark pencils / black).
+        const long shade = std::lround((1.0 - tone) * static_cast<double>(alg.shadeLevels - 1));
         region.shade = static_cast<int>(std::clamp<long>(shade, 0, alg.shadeLevels - 1));
     }
 }

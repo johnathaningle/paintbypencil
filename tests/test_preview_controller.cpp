@@ -123,6 +123,7 @@ private slots:
     void colorToneChangesRetoneCachedGeometry();
     void colorBlurChangeDoesNotResegment();
     void colorShapeChangeReanalyzes();
+    void focusChangeReanalyzesColorShapes();
     void workingSizeGrowthReusesDraftThenRefines();
     void toneModeReusesLayoutButReanalyzesToneChanges();
     void irrelevantOutputChangesDoNotTriggerPreview();
@@ -362,6 +363,45 @@ void PreviewControllerTests::colorShapeChangeReanalyzes()
                                  && recorder.updates.size() > beforeCount && !controller.isPreviewBusy(),
                              8000);
     QVERIFY(lastScene(recorder)->layout.legend.size() > 0);
+}
+
+void PreviewControllerTests::focusChangeReanalyzesColorShapes()
+{
+    Recorder recorder;
+    PreviewController controller(nullptr, PreviewController::Timings{10, 35, 400});
+    attach(controller, recorder);
+    AlgorithmSettings alg = makeAlgorithm();
+    controller.setSettings(alg, OutputSettings{});
+    controller.setSource(makeTestImage());
+    QVERIFY(waitForRefined(controller, recorder));
+
+    const std::shared_ptr<const VectorDocument> beforeDocument = lastScene(recorder)->document;
+    const std::size_t beforeCount = recorder.updates.size();
+
+    alg.focusX = 0.3;
+    alg.focusY = 0.2;
+    alg.focusWidth = 0.4;
+    alg.focusHeight = 0.5;
+    controller.setSettings(alg, OutputSettings{});
+    QCOMPARE(recorder.updates.size(), beforeCount); // focus is a shape setting: no cached reuse
+    QVERIFY(controller.isPreviewBusy());
+
+    QTRY_VERIFY_WITH_TIMEOUT(recorder.updates.size() > beforeCount && recorder.updates.back().refined
+                                 && !controller.isPreviewBusy(),
+                             8000);
+    QVERIFY(lastScene(recorder)->document.get() != beforeDocument.get());
+    QVERIFY(!lastScene(recorder)->layout.legend.empty());
+
+    // Clearing the focus rectangle is also a shape change and returns to a fresh analysis.
+    const std::size_t focusedCount = recorder.updates.size();
+    alg.focusWidth = 0.0;
+    alg.focusHeight = 0.0;
+    controller.setSettings(alg, OutputSettings{});
+    QCOMPARE(recorder.updates.size(), focusedCount);
+    QVERIFY(controller.isPreviewBusy());
+    QTRY_VERIFY_WITH_TIMEOUT(recorder.updates.size() > focusedCount && recorder.updates.back().refined
+                                 && !controller.isPreviewBusy(),
+                             8000);
 }
 
 void PreviewControllerTests::workingSizeGrowthReusesDraftThenRefines()
