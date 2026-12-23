@@ -23,8 +23,12 @@ add_library(pencil_core STATIC
     src/core/Validation.cpp
     src/core/GrayImage.h
     src/core/GrayImage.cpp
+    src/core/ColorImage.h
+    src/core/ColorImage.cpp
     src/core/Segmenter.h
     src/core/Segmenter.cpp
+    src/core/ColorSegmenter.h
+    src/core/ColorSegmenter.cpp
     src/core/Labeler.h
     src/core/Labeler.cpp
     src/core/Vectorizer.h

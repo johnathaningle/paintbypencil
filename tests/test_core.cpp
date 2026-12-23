@@ -1,3 +1,5 @@
+#include "core/ColorImage.h"
+#include "core/ColorSegmenter.h"
 #include "core/GrayImage.h"
 #include "core/HtmlWriter.h"
 #include "core/Pipeline.h"
@@ -8,6 +10,7 @@
 #include <QColor>
 #include <QImage>
 #include <QLocale>
+#include <QSet>
 #include <QXmlStreamReader>
 
 #include <QtTest>
@@ -146,6 +149,12 @@ private slots:
     void htmlRespectsPaperOrientationAndReferenceSwitch();
     void htmlIsDeterministicAndLocaleIndependent();
     void sharedSheetLayoutDrivesPreviewAndHtml();
+    void workingColorFlattensAndDownscales();
+    void colorSegmentationSeparatesEqualLightnessHues();
+    void colorSegmentationPosterizesGradient();
+    void colorLoopsTileEveryOriginalPixel();
+    void colorToneAssignmentUsesRegionControls();
+    void toneModePipelineStillWorks();
 };
 
 void CoreTests::workingGrayHandlesAlphaLumaAndDownscale()
@@ -701,6 +710,235 @@ void CoreTests::sharedSheetLayoutDrivesPreviewAndHtml()
     QVERIFY(otherLayout.worksheetScale > 0.0);
     QVERIFY(otherLayout.referenceScale > 0.0);
     QCOMPARE(otherLayout.lineWidthMm, out.lineWidthMm);
+}
+
+void CoreTests::workingColorFlattensAndDownscales()
+{
+    QImage transparent(2, 1, QImage::Format_ARGB32);
+    transparent.fill(Qt::transparent);
+    transparent.setPixelColor(0, 0, QColor(0, 0, 0, 0));
+    transparent.setPixelColor(1, 0, QColor(10, 20, 30, 255));
+    const ColorImage flat = makeWorkingColor(transparent, 400);
+    QCOMPARE(flat.width, 2);
+    QCOMPARE(flat.height, 1);
+    QCOMPARE(flat.rgb.size(), static_cast<std::size_t>(6));
+    QCOMPARE(flat.rgb[0], static_cast<uint8_t>(255)); // transparent -> white paper
+    QCOMPARE(flat.rgb[1], static_cast<uint8_t>(255));
+    QCOMPARE(flat.rgb[2], static_cast<uint8_t>(255));
+    QCOMPARE(flat.rgb[3], static_cast<uint8_t>(10));
+    QCOMPARE(flat.rgb[4], static_cast<uint8_t>(20));
+    QCOMPARE(flat.rgb[5], static_cast<uint8_t>(30));
+
+    QImage large(800, 400, QImage::Format_RGB32);
+    large.fill(QColor(255, 0, 0));
+    const ColorImage scaled = makeWorkingColor(large, 400);
+    QCOMPARE(scaled.width, 400);
+    QCOMPARE(scaled.height, 200);
+    QCOMPARE(scaled.rgb.size(), static_cast<std::size_t>(400 * 200 * 3));
+    QVERIFY(scaled.rgb[0] > 245); // red channel preserved
+    QVERIFY(scaled.rgb[1] < 10);
+    QVERIFY(scaled.rgb[2] < 10);
+
+    QImage small(10, 5, QImage::Format_RGB32);
+    small.fill(QColor(30, 60, 90));
+    const ColorImage untouched = makeWorkingColor(small, 400);
+    QCOMPARE(untouched.width, 10);
+    QCOMPARE(untouched.height, 5);
+}
+
+void CoreTests::colorSegmentationSeparatesEqualLightnessHues()
+{
+    // Saturated red and neutral grey 127 have nearly identical CIELAB lightness (~53) but
+    // very different chroma. Color shapes must keep them as two outlined regions that share
+    // the same pencil shade code.
+    QImage image(120, 60, QImage::Format_RGB32);
+    for (int y = 0; y < 60; ++y) {
+        for (int x = 0; x < 120; ++x)
+            image.setPixelColor(x, y, x < 60 ? QColor(255, 0, 0) : QColor(127, 127, 127));
+    }
+
+    AlgorithmSettings alg;
+    alg.segmentationMode = QStringLiteral("color");
+    alg.workingSize = 400; // smaller than the working size, so no upscaling
+    alg.colorClusters = 4;
+    alg.colorSmoothingPx = 0.0;
+    alg.autoLevels = false;
+    alg.gamma = 1.0;
+    alg.shadeLevels = 5;
+    alg.minRegionPercent = 0.0;
+    alg.boundaryTolerancePx = 0.7;
+    OutputSettings out;
+
+    const PreviewResult preview = generatePreview(image, alg, out);
+    QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
+    QVERIFY(preview.document != nullptr);
+    QCOMPARE(preview.document->regions.size(), static_cast<std::size_t>(2));
+    QCOMPARE(preview.document->chains.size(), static_cast<std::size_t>(3));
+    for (const RegionGeometry &region : preview.document->regions) {
+        QVERIFY(!region.loops.empty());
+        QCOMPARE(region.shade, 2); // both are the same middle-low pencil shade
+    }
+    QCOMPARE(preview.document->regions[0].shade, preview.document->regions[1].shade);
+    QCOMPARE(static_cast<int>(preview.layout.labels.size()) + preview.layout.omittedLabels, 2);
+}
+
+void CoreTests::colorSegmentationPosterizesGradient()
+{
+    QImage image(240, 80, QImage::Format_RGB32);
+    for (int y = 0; y < 80; ++y) {
+        for (int x = 0; x < 240; ++x) {
+            const int level = static_cast<int>(std::lround(255.0 * x / 239.0));
+            image.setPixelColor(x, y, QColor(level, level, level));
+        }
+    }
+
+    AlgorithmSettings alg;
+    alg.segmentationMode = QStringLiteral("color");
+    alg.workingSize = 400;
+    alg.colorClusters = 8;
+    alg.colorSmoothingPx = 0.0;
+    alg.autoLevels = false;
+    alg.gamma = 1.0;
+    alg.shadeLevels = 6;
+    alg.minRegionPercent = 0.0;
+    OutputSettings out;
+
+    const PreviewResult preview = generatePreview(image, alg, out);
+    QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
+    QVERIFY(preview.document != nullptr);
+    const auto &regions = preview.document->regions;
+    QVERIFY2(regions.size() >= 5 && regions.size() <= 16, qPrintable(QStringLiteral("regions=%1").arg(regions.size())));
+    QSet<int> shades;
+    for (const RegionGeometry &region : regions) {
+        QVERIFY(!region.loops.empty());
+        QVERIFY(region.shade >= 0 && region.shade < 6);
+        shades.insert(region.shade);
+    }
+    QVERIFY2(shades.size() >= 4, "A greyscale gradient should span several pencil shades");
+    QVERIFY(layoutSheet(*preview.document, out).labels.size() > 0);
+}
+
+void CoreTests::colorLoopsTileEveryOriginalPixel()
+{
+    const int width = 24;
+    const int height = 18;
+    std::mt19937 rng(424242);
+    std::uniform_int_distribution<int> channel(0, 255);
+    QImage image(width, height, QImage::Format_RGB32);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x)
+            image.setPixelColor(x, y, QColor(channel(rng), channel(rng), channel(rng)));
+    }
+
+    AlgorithmSettings alg;
+    alg.segmentationMode = QStringLiteral("color");
+    alg.workingSize = 400;
+    alg.colorClusters = 6;
+    alg.colorSmoothingPx = 0.0;
+    alg.autoLevels = false;
+    alg.shadeLevels = 5;
+    alg.minRegionPercent = 0.0;
+    const ColorImage color = makeWorkingColor(image, alg.workingSize);
+    const Segmentation seg = segmentColorImage(color, alg);
+    QVERIFY(!seg.regions.empty());
+
+    const VectorDocument doc = vectorizeSegmentation(seg, 0.0);
+    QCOMPARE(doc.usedTolerancePx, 0.0);
+    QCOMPARE(doc.regions.size(), seg.regions.size());
+    QVERIFY(!doc.chains.empty());
+    for (std::size_t r = 0; r < doc.regions.size(); ++r)
+        QVERIFY2(!doc.regions[r].loops.empty(), "Every color region needs at least one assembled loop");
+
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            const double px = static_cast<double>(x) + 0.5;
+            const double py = static_cast<double>(y) + 0.5;
+            int containing = -1;
+            int matches = 0;
+            for (std::size_t r = 0; r < doc.regions.size(); ++r) {
+                if (pointInRegionLoops(doc.regions[r], px, py)) {
+                    containing = static_cast<int>(r);
+                    ++matches;
+                }
+            }
+            const int expected = seg.regionAt[static_cast<std::size_t>(y * width + x)];
+            QVERIFY2(matches == 1 && containing == expected,
+                     qPrintable(QStringLiteral("pixel (%1,%2): expected region %3, found %4 matches")
+                                    .arg(x)
+                                    .arg(y)
+                                    .arg(expected)
+                                    .arg(matches)));
+        }
+    }
+}
+
+void CoreTests::colorToneAssignmentUsesRegionControls()
+{
+    VectorDocument doc;
+    doc.shadeLevels = 3;
+    RegionGeometry low;
+    low.area = 10;
+    low.meanTone = 0.25;
+    RegionGeometry high;
+    high.area = 10;
+    high.meanTone = 0.75;
+    doc.regions = {low, high};
+
+    AlgorithmSettings alg;
+    alg.segmentationMode = QStringLiteral("color");
+    alg.shadeLevels = 3;
+    alg.gamma = 1.0;
+    alg.autoLevels = false;
+    applyColorTones(doc, alg);
+    QCOMPARE(doc.regions[0].shade, 1);
+    QCOMPARE(doc.regions[1].shade, 2);
+
+    alg.autoLevels = true;
+    alg.contrastClipPercent = 0.0;
+    applyColorTones(doc, alg);
+    QCOMPARE(doc.regions[0].shade, 0);
+    QCOMPARE(doc.regions[1].shade, 2);
+    // Raw region lightness is retained so tone-only changes can be reapplied without
+    // re-segmenting.
+    QCOMPARE(doc.regions[0].meanTone, 0.25);
+    QCOMPARE(doc.regions[1].meanTone, 0.75);
+
+    alg.shadeLevels = 5;
+    applyColorTones(doc, alg);
+    QCOMPARE(doc.shadeLevels, 5);
+    QCOMPARE(doc.regions[0].shade, 0);
+    QCOMPARE(doc.regions[1].shade, 4);
+}
+
+void CoreTests::toneModePipelineStillWorks()
+{
+    AlgorithmSettings alg;
+    alg.segmentationMode = QStringLiteral("tone");
+    alg.workingSize = 400;
+    alg.blurSigma = 0.0;
+    alg.autoLevels = false;
+    alg.gamma = 1.0;
+    alg.shadeLevels = 4;
+    alg.minRegionPercent = 0.5;
+    alg.boundaryTolerancePx = 0.7;
+
+    OutputSettings out;
+    out.paper = QStringLiteral("a4");
+    out.orientation = QStringLiteral("auto");
+    out.includeReference = true;
+
+    const GenerationResult result = generateWorksheet(makeTestImage(), alg, out, QStringLiteral("Legacy tone"));
+    QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+    QVERIFY(!result.html.isEmpty());
+    QVERIFY(result.stats.regionCount > 0);
+    QCOMPARE(result.stats.labeledRegions + result.stats.omittedLabels, result.stats.regionCount);
+    QVERIFY(result.html.contains("Tone reference"));
+    QCOMPARE(result.html.count("<svg"), 2);
+
+    const PreviewResult preview = generatePreview(makeTestImage(), alg, out);
+    QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
+    QCOMPARE(static_cast<int>(preview.document->regions.size()), result.stats.regionCount);
+    QCOMPARE(static_cast<int>(preview.layout.labels.size()), result.stats.labeledRegions);
 }
 
 QTEST_GUILESS_MAIN(CoreTests)

@@ -10,7 +10,7 @@ namespace pencil {
 struct UiSettings {
     QString lastInputDir;
     QString lastOutputDir;
-    QString previewMode = QStringLiteral("worksheet"); // "source" | "worksheet" | "reference"
+    QString previewMode = QStringLiteral("reference");  // "source" | "worksheet" | "reference"
     QByteArray windowGeometry;
 };
 

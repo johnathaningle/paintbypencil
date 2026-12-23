@@ -35,7 +35,10 @@ void SettingsTests::missingFileGivesDefaults()
     QVERIFY(loadAppSettings(dir.filePath(QStringLiteral("does-not-exist.ini")), settings, &error));
     QVERIFY(error.isEmpty());
     const AppSettings defaults;
+    QCOMPARE(settings.algorithm.segmentationMode, defaults.algorithm.segmentationMode);
     QCOMPARE(settings.algorithm.workingSize, defaults.algorithm.workingSize);
+    QCOMPARE(settings.algorithm.colorClusters, defaults.algorithm.colorClusters);
+    QCOMPARE(settings.algorithm.colorSmoothingPx, defaults.algorithm.colorSmoothingPx);
     QCOMPARE(settings.algorithm.blurSigma, defaults.algorithm.blurSigma);
     QCOMPARE(settings.algorithm.autoLevels, defaults.algorithm.autoLevels);
     QCOMPARE(settings.algorithm.shadeLevels, defaults.algorithm.shadeLevels);
@@ -43,6 +46,7 @@ void SettingsTests::missingFileGivesDefaults()
     QCOMPARE(settings.output.paper, defaults.output.paper);
     QCOMPARE(settings.output.orientation, defaults.output.orientation);
     QCOMPARE(settings.output.includeReference, defaults.output.includeReference);
+    QCOMPARE(settings.ui.previewMode, QStringLiteral("reference"));
     QVERIFY(settings.ui.lastInputDir.isEmpty());
 }
 
@@ -53,7 +57,10 @@ void SettingsTests::saveAndLoadRoundTrip()
     const QString path = dir.filePath(QStringLiteral("nested/settings.ini"));
 
     AppSettings original;
+    original.algorithm.segmentationMode = QStringLiteral("tone");
     original.algorithm.workingSize = 2200;
+    original.algorithm.colorClusters = 21;
+    original.algorithm.colorSmoothingPx = 1.5;
     original.algorithm.blurSigma = 0.8;
     original.algorithm.autoLevels = false;
     original.algorithm.contrastClipPercent = 1.5;
@@ -79,14 +86,20 @@ void SettingsTests::saveAndLoadRoundTrip()
     QVERIFY(raw.open(QIODevice::ReadOnly));
     const QString text = QString::fromUtf8(raw.readAll());
     QVERIFY(text.contains(QStringLiteral("[algorithm]")));
+    QVERIFY(text.contains(QStringLiteral("segmentation_mode=tone")));
     QVERIFY(text.contains(QStringLiteral("working_size=2200")));
+    QVERIFY(text.contains(QStringLiteral("color_clusters=21")));
+    QVERIFY(text.contains(QStringLiteral("color_smoothing_px=1.5")));
     QVERIFY(text.contains(QStringLiteral("shade_levels=9")));
     QVERIFY(text.contains(QStringLiteral("open_after_generate=false")));
-    QVERIFY(text.contains(QStringLiteral("schema=1")));
+    QVERIFY(text.contains(QStringLiteral("schema=2")));
 
     AppSettings loaded;
     QVERIFY2(loadAppSettings(path, loaded, &error), qPrintable(error));
+    QCOMPARE(loaded.algorithm.segmentationMode, original.algorithm.segmentationMode);
     QCOMPARE(loaded.algorithm.workingSize, original.algorithm.workingSize);
+    QCOMPARE(loaded.algorithm.colorClusters, original.algorithm.colorClusters);
+    QCOMPARE(loaded.algorithm.colorSmoothingPx, original.algorithm.colorSmoothingPx);
     QCOMPARE(loaded.algorithm.blurSigma, original.algorithm.blurSigma);
     QCOMPARE(loaded.algorithm.autoLevels, original.algorithm.autoLevels);
     QCOMPARE(loaded.algorithm.contrastClipPercent, original.algorithm.contrastClipPercent);
@@ -113,7 +126,10 @@ void SettingsTests::invalidValuesAreClampedOrDefaulted()
     QFile file(path);
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
     file.write(R"([algorithm]
+segmentation_mode=banana
 working_size=99999
+color_clusters=999
+color_smoothing_px=-4
 blur_sigma=-3
 auto_levels=banana
 contrast_clip_percent=99
@@ -138,7 +154,10 @@ preview_mode=sideways
     AppSettings settings;
     QString error;
     QVERIFY2(loadAppSettings(path, settings, &error), qPrintable(error));
+    QCOMPARE(settings.algorithm.segmentationMode, QStringLiteral("color"));
     QCOMPARE(settings.algorithm.workingSize, kMaxWorkingSize);
+    QCOMPARE(settings.algorithm.colorClusters, kMaxColorClusters);
+    QCOMPARE(settings.algorithm.colorSmoothingPx, kMinColorSmoothingPx);
     QCOMPARE(settings.algorithm.blurSigma, kMinBlurSigma);
     QCOMPARE(settings.algorithm.autoLevels, true); // malformed bool falls back to its default
     QCOMPARE(settings.algorithm.contrastClipPercent, kMaxContrastClipPercent);
@@ -152,7 +171,7 @@ preview_mode=sideways
     QCOMPARE(settings.output.includeReference, true);
     QCOMPARE(settings.output.openAfterGenerate, false);
     QCOMPARE(settings.ui.lastInputDir, QStringLiteral("/tmp/example"));
-    QCOMPARE(settings.ui.previewMode, QStringLiteral("worksheet"));
+    QCOMPARE(settings.ui.previewMode, QStringLiteral("reference"));
 }
 
 void SettingsTests::unknownKeysSurviveSave()
@@ -190,11 +209,17 @@ void SettingsTests::unknownKeysSurviveSave()
 void SettingsTests::validationReplacesNonFiniteNumbers()
 {
     AlgorithmSettings alg;
+    alg.segmentationMode = QStringLiteral("not-a-mode");
+    alg.colorClusters = 1;
+    alg.colorSmoothingPx = std::numeric_limits<double>::quiet_NaN();
     alg.blurSigma = std::numeric_limits<double>::quiet_NaN();
     alg.gamma = std::numeric_limits<double>::infinity();
     alg.minRegionPercent = -std::numeric_limits<double>::infinity();
     alg.workingSize = 1;
     QVERIFY(validate(alg));
+    QCOMPARE(alg.segmentationMode, AlgorithmSettings{}.segmentationMode);
+    QCOMPARE(alg.colorClusters, kMinColorClusters);
+    QCOMPARE(alg.colorSmoothingPx, AlgorithmSettings{}.colorSmoothingPx);
     QCOMPARE(alg.blurSigma, AlgorithmSettings{}.blurSigma);
     QCOMPARE(alg.gamma, AlgorithmSettings{}.gamma);
     QCOMPARE(alg.minRegionPercent, AlgorithmSettings{}.minRegionPercent);

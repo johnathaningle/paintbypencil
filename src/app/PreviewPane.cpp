@@ -356,6 +356,7 @@ void PreviewCanvas::paintSheet(QPainter &painter, const QRectF &panel) const
     const double innerRight = panel.right() - 20.0;
     const double availableWidth = std::max(1.0, innerRight - innerLeft);
     const double bottomPad = 12.0;
+    const double infoHeight = 18.0;
 
     // Lay out legend items with a simple wrapping flow so the figure gets the remaining space.
     QFont legendFont = previewFont(12);
@@ -393,7 +394,7 @@ void PreviewCanvas::paintSheet(QPainter &painter, const QRectF &panel) const
     const double legendHeight = legendRows > 0 ? legendRows * rowHeight + 12.0 : 0.0;
 
     const QRectF figureArea(innerLeft, panel.top() + 12.0, availableWidth,
-                            std::max(1.0, panel.height() - 12.0 - bottomPad - legendHeight));
+                            std::max(1.0, panel.height() - 12.0 - bottomPad - legendHeight - infoHeight));
     const double legendTop = figureArea.bottom() + 12.0;
 
     const double figureWidthMm = reference ? layout.referenceWidthMm : layout.worksheetWidthMm;
@@ -487,6 +488,20 @@ void PreviewCanvas::paintSheet(QPainter &painter, const QRectF &panel) const
             painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, item.text);
         }
     }
+
+    // Compact region/label summary beneath the legend.
+    const int regionCount = static_cast<int>(doc.regions.size());
+    const int numberedCount = static_cast<int>(layout.labels.size());
+    const QString summary = layout.omittedLabels > 0
+                                ? tr("%1 regions \u00b7 %2 numbered \u00b7 %3 too small")
+                                      .arg(regionCount)
+                                      .arg(numberedCount)
+                                      .arg(layout.omittedLabels)
+                                : tr("%1 regions \u00b7 %2 numbered").arg(regionCount).arg(numberedCount);
+    painter.setFont(previewFont(11));
+    painter.setPen(QColor(108, 115, 110));
+    const QRectF infoRect(innerLeft, panel.bottom() - bottomPad - infoHeight, availableWidth, infoHeight);
+    painter.drawText(infoRect, Qt::AlignLeft | Qt::AlignVCenter, summary);
 }
 
 void PreviewCanvas::paintDropOverlay(QPainter &painter, const QRectF &panel) const

@@ -6,6 +6,10 @@ namespace pencil {
 
 constexpr int kMinWorkingSize = 400;
 constexpr int kMaxWorkingSize = 3000;
+constexpr int kMinColorClusters = 6;
+constexpr int kMaxColorClusters = 32;
+constexpr double kMinColorSmoothingPx = 0.0;
+constexpr double kMaxColorSmoothingPx = 4.0;
 constexpr double kMinBlurSigma = 0.0;
 constexpr double kMaxBlurSigma = 4.0;
 constexpr double kMinContrastClipPercent = 0.0;

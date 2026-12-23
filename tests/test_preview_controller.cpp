@@ -59,7 +59,10 @@ void attach(PreviewController &controller, Recorder &recorder)
 AlgorithmSettings makeAlgorithm()
 {
     AlgorithmSettings alg;
+    alg.segmentationMode = QStringLiteral("color");
     alg.workingSize = 500;
+    alg.colorClusters = 6;
+    alg.colorSmoothingPx = 1.0;
     alg.blurSigma = 0.0;
     alg.autoLevels = false;
     alg.gamma = 1.0;
@@ -117,6 +120,11 @@ private slots:
     void rapidChangesCoalesceToLatestSettings();
     void settingsChangeDiscardsInFlightResult();
     void layoutOnlyChangesReuseVectorDocument();
+    void colorToneChangesRetoneCachedGeometry();
+    void colorBlurChangeDoesNotResegment();
+    void colorShapeChangeReanalyzes();
+    void workingSizeGrowthReusesDraftThenRefines();
+    void toneModeReusesLayoutButReanalyzesToneChanges();
     void irrelevantOutputChangesDoNotTriggerPreview();
     void exportUsesFullSettingsAndPreviewResumes();
     void sourceChangeResetsPreviewState();
@@ -268,6 +276,153 @@ void PreviewControllerTests::layoutOnlyChangesReuseVectorDocument()
     QCOMPARE(lastScene(recorder)->layout.pageWidthMm, 279.4);
     QCOMPARE(lastScene(recorder)->layout.pageHeightMm, 215.9);
     QCOMPARE(lastScene(recorder)->layout.lineWidthMm, 0.3);
+}
+
+void PreviewControllerTests::colorToneChangesRetoneCachedGeometry()
+{
+    Recorder recorder;
+    PreviewController controller(nullptr, PreviewController::Timings{10, 35, 400});
+    attach(controller, recorder);
+    AlgorithmSettings alg = makeAlgorithm();
+    controller.setSettings(alg, OutputSettings{});
+    controller.setSource(makeTestImage());
+    QVERIFY(waitForRefined(controller, recorder));
+
+    const std::shared_ptr<const SheetScene> beforeScene = lastScene(recorder);
+    const std::shared_ptr<const VectorDocument> beforeDocument = beforeScene->document;
+    const std::size_t beforeCount = recorder.updates.size();
+    const std::size_t regionCount = beforeDocument->regions.size();
+    const std::size_t chainCount = beforeDocument->chains.size();
+    const std::vector<std::vector<LatticePoint>> firstLoops = beforeDocument->regions.front().loops;
+    QCOMPARE(beforeDocument->shadeLevels, 5);
+
+    alg.shadeLevels = 8;
+    alg.gamma = 1.15;
+    alg.autoLevels = true;
+    controller.setSettings(alg, OutputSettings{});
+
+    // Tone-only changes reuse the cached geometry synchronously and replace the immutable
+    // document with a retoned copy; the previously displayed scene stays unchanged.
+    QCOMPARE(recorder.updates.size(), beforeCount + 1);
+    QVERIFY(recorder.updates.back().refined);
+    QVERIFY(!controller.isPreviewBusy());
+    const std::shared_ptr<const SheetScene> afterScene = lastScene(recorder);
+    QVERIFY(afterScene->document.get() != beforeDocument.get());
+    QCOMPARE(afterScene->document->regions.size(), regionCount);
+    QCOMPARE(afterScene->document->chains.size(), chainCount);
+    QCOMPARE(afterScene->document->regions.front().loops, firstLoops);
+    QCOMPARE(afterScene->document->shadeLevels, 8);
+    QCOMPARE(beforeDocument->shadeLevels, 5); // old scene was not mutated
+    QCOMPARE(static_cast<int>(afterScene->layout.labels.size()) + afterScene->layout.omittedLabels,
+             static_cast<int>(regionCount));
+    QVERIFY(!afterScene->layout.legend.empty());
+    QVERIFY(afterScene->layout.legend.size() <= 8);
+}
+
+void PreviewControllerTests::colorBlurChangeDoesNotResegment()
+{
+    Recorder recorder;
+    PreviewController controller(nullptr, PreviewController::Timings{10, 35, 400});
+    attach(controller, recorder);
+    AlgorithmSettings alg = makeAlgorithm();
+    controller.setSettings(alg, OutputSettings{});
+    controller.setSource(makeTestImage());
+    QVERIFY(waitForRefined(controller, recorder));
+
+    const std::shared_ptr<const VectorDocument> beforeDocument = lastScene(recorder)->document;
+    const std::size_t beforeCount = recorder.updates.size();
+
+    // Gaussian pre-blur belongs to Tone bands mode; in Color shapes mode the edge-preserving
+    // smoothing control is used instead, so changing pre-blur should not schedule a job.
+    alg.blurSigma = 3.5;
+    controller.setSettings(alg, OutputSettings{});
+    QCOMPARE(recorder.updates.size(), beforeCount + 1);
+    QVERIFY(recorder.updates.back().refined);
+    QCOMPARE(lastScene(recorder)->document.get(), beforeDocument.get());
+    QVERIFY(!controller.isPreviewBusy());
+}
+
+void PreviewControllerTests::colorShapeChangeReanalyzes()
+{
+    Recorder recorder;
+    PreviewController controller(nullptr, PreviewController::Timings{10, 35, 400});
+    attach(controller, recorder);
+    AlgorithmSettings alg = makeAlgorithm();
+    controller.setSettings(alg, OutputSettings{});
+    controller.setSource(makeTestImage());
+    QVERIFY(waitForRefined(controller, recorder));
+
+    const std::size_t beforeCount = recorder.updates.size();
+    alg.colorClusters = 20;
+    controller.setSettings(alg, OutputSettings{});
+    QCOMPARE(recorder.updates.size(), beforeCount); // no synchronous cached result
+    QVERIFY(controller.isPreviewBusy());
+
+    QTRY_VERIFY_WITH_TIMEOUT(!recorder.updates.empty() && recorder.updates.back().refined
+                                 && recorder.updates.size() > beforeCount && !controller.isPreviewBusy(),
+                             8000);
+    QVERIFY(lastScene(recorder)->layout.legend.size() > 0);
+}
+
+void PreviewControllerTests::workingSizeGrowthReusesDraftThenRefines()
+{
+    Recorder recorder;
+    PreviewController controller(nullptr, PreviewController::Timings{10, 30, 400});
+    attach(controller, recorder);
+    AlgorithmSettings alg = makeAlgorithm();
+    alg.workingSize = 400; // exact (<= draft cap) with the 400 px working size
+    controller.setSettings(alg, OutputSettings{});
+    controller.setSource(makeTestImage(480, 320));
+    QVERIFY(waitForRefined(controller, recorder));
+    QCOMPARE(lastScene(recorder)->document->width, 400);
+
+    const std::size_t beforeCount = recorder.updates.size();
+    alg.workingSize = 500; // 500 > draft cap: the 400 px document is now a draft, not final
+    controller.setSettings(alg, OutputSettings{});
+
+    QCOMPARE(recorder.updates.size(), beforeCount + 1);
+    QVERIFY(!recorder.updates.back().refined);
+    QVERIFY(controller.isPreviewBusy());
+
+    QTRY_VERIFY_WITH_TIMEOUT(recorder.updates.size() > beforeCount + 1 && recorder.updates.back().refined
+                                 && !controller.isPreviewBusy(),
+                             8000);
+    QCOMPARE(lastScene(recorder)->document->width, 480);
+}
+
+void PreviewControllerTests::toneModeReusesLayoutButReanalyzesToneChanges()
+{
+    Recorder recorder;
+    PreviewController controller(nullptr, PreviewController::Timings{10, 35, 400});
+    attach(controller, recorder);
+    AlgorithmSettings alg = makeAlgorithm();
+    alg.segmentationMode = QStringLiteral("tone");
+    OutputSettings out;
+    controller.setSettings(alg, out);
+    controller.setSource(makeTestImage());
+    QVERIFY(waitForRefined(controller, recorder));
+
+    const std::shared_ptr<const VectorDocument> beforeDocument = lastScene(recorder)->document;
+    const std::size_t beforeCount = recorder.updates.size();
+
+    out.orientation = QStringLiteral("portrait");
+    controller.setSettings(alg, out);
+    QCOMPARE(recorder.updates.size(), beforeCount + 1);
+    QCOMPARE(lastScene(recorder)->document.get(), beforeDocument.get());
+    QVERIFY(recorder.updates.back().refined);
+    QVERIFY(!controller.isPreviewBusy());
+
+    // In Tone bands mode, gamma changes the bands themselves, so it must go back to the
+    // worker instead of reusing the cached document.
+    const std::size_t beforeToneCount = recorder.updates.size();
+    alg.gamma = 1.3;
+    controller.setSettings(alg, out);
+    QCOMPARE(recorder.updates.size(), beforeToneCount);
+    QVERIFY(controller.isPreviewBusy());
+
+    QTRY_VERIFY_WITH_TIMEOUT(recorder.updates.size() > beforeToneCount && recorder.updates.back().refined
+                                 && !controller.isPreviewBusy(),
+                             8000);
 }
 
 void PreviewControllerTests::irrelevantOutputChangesDoNotTriggerPreview()

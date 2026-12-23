@@ -8,8 +8,11 @@
 namespace pencil {
 
 struct AlgorithmSettings {
+    QString segmentationMode = QStringLiteral("color"); // "color" | "tone"
     int workingSize = 1600;              // longest side of the working image, px
-    double blurSigma = 1.0;              // Gaussian pre-blur, working px
+    int colorClusters = 16;              // color palette size for Color shapes, 6..32
+    double colorSmoothingPx = 2.0;       // edge-preserving smoothing radius for Color shapes
+    double blurSigma = 1.0;              // Gaussian pre-blur, Tone bands only, working px
     bool autoLevels = true;
     double contrastClipPercent = 0.5;    // clipped at each end before stretching
     double gamma = 1.0;
@@ -32,6 +35,14 @@ struct GrayImage {
     std::vector<float> pixels;           // row-major luminance in [0, 1]
 
     [[nodiscard]] bool empty() const noexcept { return width <= 0 || height <= 0 || pixels.empty(); }
+};
+
+struct ColorImage {
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> rgb;            // row-major sRGB bytes, 3 per pixel
+
+    [[nodiscard]] bool empty() const noexcept { return width <= 0 || height <= 0 || rgb.empty(); }
 };
 
 struct Region {

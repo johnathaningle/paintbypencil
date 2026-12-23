@@ -15,6 +15,7 @@ class QDragEnterEvent;
 class QDragMoveEvent;
 class QDropEvent;
 class QFrame;
+class QLabel;
 class QPushButton;
 class QSpinBox;
 class QTimer;
@@ -45,6 +46,7 @@ private:
     void buildMenus();
     void applyStyles();
     void applySettingsToControls();
+    void applyModeUi();
     void connectControls();
     void syncSettingsFromControls();
     void onUserSettingsChanged();
@@ -83,7 +85,13 @@ private:
     QAction *m_quitAction = nullptr;
     QAction *m_aboutAction = nullptr;
 
+    QComboBox *m_segmentationMode = nullptr;
     QSpinBox *m_workingSize = nullptr;
+    QSpinBox *m_colorClusters = nullptr;
+    QDoubleSpinBox *m_colorSmoothing = nullptr;
+    QLabel *m_colorClustersLabel = nullptr;
+    QLabel *m_colorSmoothingLabel = nullptr;
+    QLabel *m_blurLabel = nullptr;
     QDoubleSpinBox *m_blurSigma = nullptr;
     QCheckBox *m_autoLevels = nullptr;
     QDoubleSpinBox *m_contrastClip = nullptr;

@@ -25,7 +25,14 @@ bool validate(AlgorithmSettings &s)
 {
     const AlgorithmSettings defaults;
     bool changed = false;
+    if (s.segmentationMode != QLatin1String("color") && s.segmentationMode != QLatin1String("tone")) {
+        s.segmentationMode = defaults.segmentationMode;
+        changed = true;
+    }
     changed |= clampTo(s.workingSize, kMinWorkingSize, kMaxWorkingSize, defaults.workingSize);
+    changed |= clampTo(s.colorClusters, kMinColorClusters, kMaxColorClusters, defaults.colorClusters);
+    changed |= clampTo(s.colorSmoothingPx, kMinColorSmoothingPx, kMaxColorSmoothingPx,
+                       defaults.colorSmoothingPx);
     changed |= clampTo(s.blurSigma, kMinBlurSigma, kMaxBlurSigma, defaults.blurSigma);
     changed |= clampTo(s.contrastClipPercent, kMinContrastClipPercent, kMaxContrastClipPercent,
                        defaults.contrastClipPercent);

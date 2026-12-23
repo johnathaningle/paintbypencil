@@ -1,5 +1,6 @@
 #include "app/PreviewController.h"
 
+#include "core/ColorSegmenter.h"
 #include "core/Validation.h"
 
 #include <QtConcurrent/QtConcurrentRun>
@@ -40,10 +41,24 @@ PreviewController::~PreviewController()
 
 bool PreviewController::sameAlgorithm(const AlgorithmSettings &a, const AlgorithmSettings &b)
 {
-    return a.workingSize == b.workingSize && a.blurSigma == b.blurSigma && a.autoLevels == b.autoLevels
+    return a.segmentationMode == b.segmentationMode && a.workingSize == b.workingSize
+           && a.colorClusters == b.colorClusters && a.colorSmoothingPx == b.colorSmoothingPx
+           && a.blurSigma == b.blurSigma && a.autoLevels == b.autoLevels
            && a.contrastClipPercent == b.contrastClipPercent && a.gamma == b.gamma
            && a.shadeLevels == b.shadeLevels && a.minRegionPercent == b.minRegionPercent
            && a.boundaryTolerancePx == b.boundaryTolerancePx;
+}
+
+bool PreviewController::sameToneSettings(const AlgorithmSettings &a, const AlgorithmSettings &b)
+{
+    return a.autoLevels == b.autoLevels && a.contrastClipPercent == b.contrastClipPercent
+           && a.gamma == b.gamma && a.shadeLevels == b.shadeLevels;
+}
+
+bool PreviewController::sameColorShapeSettings(const AlgorithmSettings &a, const AlgorithmSettings &b)
+{
+    return a.colorClusters == b.colorClusters && a.colorSmoothingPx == b.colorSmoothingPx
+           && a.minRegionPercent == b.minRegionPercent && a.boundaryTolerancePx == b.boundaryTolerancePx;
 }
 
 bool PreviewController::sameLayoutSettings(const OutputSettings &a, const OutputSettings &b)
@@ -56,6 +71,47 @@ AlgorithmSettings PreviewController::draftAlgorithm(const AlgorithmSettings &alg
     AlgorithmSettings draft = algorithm;
     draft.workingSize = std::min(algorithm.workingSize, m_draftWorkingSize);
     return draft;
+}
+
+int PreviewController::effectiveLongest(int configuredWorkingSize) const
+{
+    const int sourceLongest = std::max(1, std::max(m_source.width(), m_source.height()));
+    const int limit = std::clamp(configuredWorkingSize, kMinWorkingSize, kMaxWorkingSize);
+    return std::min(limit, sourceLongest);
+}
+
+bool PreviewController::cacheMatchesCurrentShapes() const
+{
+    if (!m_cache || m_cache->sourceSerial != m_sourceSerial)
+        return false;
+    const AlgorithmSettings &cached = m_cache->effectiveAlgorithm;
+    if (cached.segmentationMode != m_algorithm.segmentationMode)
+        return false;
+
+    if (cached.segmentationMode != QLatin1String("color")) {
+        // In Tone bands mode every algorithm field, including tone settings, affects geometry.
+        return sameAlgorithm(cached, m_algorithm) || sameAlgorithm(cached, draftAlgorithm(m_algorithm));
+    }
+
+    const bool workingSizeOk = cached.workingSize == m_algorithm.workingSize
+                               || cached.workingSize == draftAlgorithm(m_algorithm).workingSize;
+    return workingSizeOk && sameColorShapeSettings(cached, m_algorithm);
+}
+
+bool PreviewController::cacheMatchesCurrentTones() const
+{
+    if (!m_cache)
+        return false;
+    if (m_cache->effectiveAlgorithm.segmentationMode != QLatin1String("color"))
+        return true; // tone settings are part of cached geometry in Tone bands mode
+    return sameToneSettings(m_cache->effectiveAlgorithm, m_algorithm);
+}
+
+bool PreviewController::cacheIsExactForCurrent() const
+{
+    if (!m_cache || !cacheMatchesCurrentShapes())
+        return false;
+    return effectiveLongest(m_cache->effectiveAlgorithm.workingSize) == effectiveLongest(m_algorithm.workingSize);
 }
 
 void PreviewController::setSettings(const AlgorithmSettings &algorithm, const OutputSettings &output)
@@ -76,8 +132,10 @@ void PreviewController::setSettings(const AlgorithmSettings &algorithm, const Ou
     ++m_requestSerial;
     cancelPreviewSchedule();
 
-    if (!algorithmChanged && layoutChanged && cacheMatchesCurrentAlgorithm()) {
-        emitCachedPreview();
+    // Color shapes are independent of pencil tones, and the layout is independent of both.
+    // Reuse cached geometry whenever shapes still match: layout-only changes, color-mode
+    // tone changes, and draft-cache reuse when the selected working size grows above the cap.
+    if (applyCachedPreview()) {
         refreshBusy();
         return;
     }
@@ -134,32 +192,36 @@ void PreviewController::wantDraft()
     refreshBusy();
 }
 
-bool PreviewController::cacheMatchesCurrentAlgorithm() const
+bool PreviewController::applyCachedPreview()
 {
-    if (!m_cache || m_cache->sourceSerial != m_sourceSerial)
+    if (!cacheMatchesCurrentShapes())
         return false;
-    return sameAlgorithm(m_cache->effectiveAlgorithm, m_algorithm)
-           || sameAlgorithm(m_cache->effectiveAlgorithm, draftAlgorithm(m_algorithm));
-}
 
-void PreviewController::emitCachedPreview()
-{
-    if (!m_cache)
-        return;
+    if (!cacheMatchesCurrentTones()) {
+        if (m_cache->effectiveAlgorithm.segmentationMode != QLatin1String("color"))
+            return false;
+        // Color geometry is independent of pencil tones: copy the cached document so the
+        // previously displayed scene keeps its immutable shades, then retone the copy.
+        auto retoned = std::make_shared<VectorDocument>(*m_cache->document);
+        applyColorTones(*retoned, m_algorithm);
+        m_cache->document = std::move(retoned);
+        m_cache->effectiveAlgorithm.autoLevels = m_algorithm.autoLevels;
+        m_cache->effectiveAlgorithm.contrastClipPercent = m_algorithm.contrastClipPercent;
+        m_cache->effectiveAlgorithm.gamma = m_algorithm.gamma;
+        m_cache->effectiveAlgorithm.shadeLevels = m_algorithm.shadeLevels;
+    }
 
+    const bool exact = cacheIsExactForCurrent();
     auto scene = std::make_shared<SheetScene>();
     scene->document = m_cache->document;
     scene->layout = layoutSheet(*m_cache->document, m_output);
-    emit previewUpdated(std::move(scene), m_cache->exact);
+    emit previewUpdated(std::move(scene), exact);
 
-    if (m_cache->exact) {
-        m_refineTimer->stop();
-        m_refineDue = false;
-    } else {
-        m_refineTimer->stop();
-        m_refineDue = false;
+    m_refineTimer->stop();
+    m_refineDue = false;
+    if (!exact)
         m_refineTimer->start(m_refineDelayMs);
-    }
+    return true;
 }
 
 void PreviewController::onDraftTimeout()
@@ -202,8 +264,9 @@ void PreviewController::pump()
         m_draftDue = false;
         m_refineTimer->stop();
         m_refineDue = false;
-        if (cacheMatchesCurrentAlgorithm() && m_cache->exact) {
-            emitCachedPreview();
+        // A cached document can already be the best available draft (for example after a
+        // color tone change, or when the selected working size grows above the draft cap).
+        if (applyCachedPreview()) {
             refreshBusy();
             return;
         }
@@ -214,8 +277,8 @@ void PreviewController::pump()
 
     if (m_refineDue) {
         m_refineDue = false;
-        if (cacheMatchesCurrentAlgorithm() && m_cache->exact) {
-            emitCachedPreview();
+        if (cacheIsExactForCurrent()) {
+            applyCachedPreview();
             refreshBusy();
             return;
         }
@@ -242,7 +305,6 @@ void PreviewController::startJob(JobKind kind)
         request.output = m_pendingExport->output;
         request.title = m_pendingExport->title;
         request.details = m_pendingExport->details;
-        request.exact = true;
         m_pendingExport.reset();
     } else {
         if (m_source.isNull())
@@ -251,24 +313,7 @@ void PreviewController::startJob(JobKind kind)
         request.sourceSerial = m_sourceSerial;
         request.source = m_source;
         request.output = m_output;
-        if (kind == JobKind::PreviewDraft) {
-            request.algorithm = draftAlgorithm(m_algorithm);
-            // A draft is already exact when the working size is at or below the cap, or when
-            // the source is small enough that neither pass is limited by the selected size.
-            const int sourceLongest = std::max(request.source.width(), request.source.height());
-            const auto effectiveLongest = [sourceLongest](int configuredWorkingSize) {
-                const int limit = std::clamp(configuredWorkingSize, kMinWorkingSize, kMaxWorkingSize);
-                return std::min(limit, sourceLongest);
-            };
-            AlgorithmSettings sameExceptWorkingSize = request.algorithm;
-            sameExceptWorkingSize.workingSize = m_algorithm.workingSize;
-            request.exact = sameAlgorithm(sameExceptWorkingSize, m_algorithm)
-                            && effectiveLongest(request.algorithm.workingSize)
-                                   == effectiveLongest(m_algorithm.workingSize);
-        } else {
-            request.algorithm = m_algorithm;
-            request.exact = true;
-        }
+        request.algorithm = kind == JobKind::PreviewDraft ? draftAlgorithm(m_algorithm) : m_algorithm;
     }
 
     m_runningJob = request;
@@ -331,17 +376,17 @@ void PreviewController::onWorkerFinished()
             cache.document = result.document;
             cache.effectiveAlgorithm = job.algorithm;
             cache.sourceSerial = job.sourceSerial;
-            cache.exact = job.kind == JobKind::PreviewRefined || job.exact;
             m_cache = std::move(cache);
 
+            const bool exact = cacheIsExactForCurrent();
             auto scene = std::make_shared<SheetScene>();
             scene->document = result.document;
             scene->layout = result.layout;
-            emit previewUpdated(std::move(scene), m_cache->exact);
+            emit previewUpdated(std::move(scene), exact);
 
             m_refineTimer->stop();
             m_refineDue = false;
-            if (!m_cache->exact)
+            if (!exact)
                 m_refineTimer->start(m_refineDelayMs);
         } else if (!result.error.isEmpty()) {
             emit previewFailed(result.error);
@@ -379,10 +424,8 @@ void PreviewController::resumeAfterExport()
     if (m_shuttingDown || m_source.isNull())
         return;
 
-    if (cacheMatchesCurrentAlgorithm()) {
-        emitCachedPreview();
+    if (applyCachedPreview())
         return;
-    }
     wantDraft();
 }
 

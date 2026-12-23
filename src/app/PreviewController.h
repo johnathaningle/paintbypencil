@@ -68,7 +68,6 @@ private:
         QImage source;
         AlgorithmSettings algorithm;
         OutputSettings output;
-        bool exact = false;
         QString title;
         QString details;
     };
@@ -83,9 +82,10 @@ private:
 
     struct CachedDocument {
         std::shared_ptr<const VectorDocument> document;
+        // Shape fields and workingSize describe the cached geometry. In color mode, the tone
+        // fields record which pencil tones have been applied to document's regions.
         AlgorithmSettings effectiveAlgorithm;
         quint64 sourceSerial = 0;
-        bool exact = false;
     };
 
     struct ExportRequest {
@@ -102,15 +102,20 @@ private:
     void pump();
     void startJob(JobKind kind);
     void resumeAfterExport();
-    void emitCachedPreview();
+    bool applyCachedPreview();
     void wantDraft();
     void cancelPreviewSchedule();
     void refreshBusy();
 
     [[nodiscard]] bool previewBusyNow() const;
-    [[nodiscard]] bool cacheMatchesCurrentAlgorithm() const;
+    [[nodiscard]] bool cacheMatchesCurrentShapes() const;
+    [[nodiscard]] bool cacheMatchesCurrentTones() const;
+    [[nodiscard]] bool cacheIsExactForCurrent() const;
+    [[nodiscard]] int effectiveLongest(int configuredWorkingSize) const;
     [[nodiscard]] AlgorithmSettings draftAlgorithm(const AlgorithmSettings &algorithm) const;
     static bool sameAlgorithm(const AlgorithmSettings &a, const AlgorithmSettings &b);
+    static bool sameToneSettings(const AlgorithmSettings &a, const AlgorithmSettings &b);
+    static bool sameColorShapeSettings(const AlgorithmSettings &a, const AlgorithmSettings &b);
     static bool sameLayoutSettings(const OutputSettings &a, const OutputSettings &b);
 
     int m_draftDelayMs = 100;

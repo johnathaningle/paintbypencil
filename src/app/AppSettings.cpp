@@ -83,7 +83,10 @@ bool loadAppSettings(const QString &path, AppSettings &settings, QString *error)
 
     auto &alg = settings.algorithm;
     file.beginGroup(QStringLiteral("algorithm"));
+    alg.segmentationMode = readString(file, "segmentation_mode", alg.segmentationMode);
     alg.workingSize = readInt(file, "working_size", alg.workingSize);
+    alg.colorClusters = readInt(file, "color_clusters", alg.colorClusters);
+    alg.colorSmoothingPx = readDouble(file, "color_smoothing_px", alg.colorSmoothingPx);
     alg.blurSigma = readDouble(file, "blur_sigma", alg.blurSigma);
     alg.autoLevels = readBool(file, "auto_levels", alg.autoLevels);
     alg.contrastClipPercent = readDouble(file, "contrast_clip_percent", alg.contrastClipPercent);
@@ -114,7 +117,7 @@ bool loadAppSettings(const QString &path, AppSettings &settings, QString *error)
     validate(settings.output);
     if (ui.previewMode != QLatin1String("source") && ui.previewMode != QLatin1String("worksheet")
         && ui.previewMode != QLatin1String("reference")) {
-        ui.previewMode = QStringLiteral("worksheet");
+        ui.previewMode = QStringLiteral("reference");
     }
 
     if (file.status() != QSettings::NoError) {
@@ -139,16 +142,19 @@ bool saveAppSettings(const QString &path, const AppSettings &settings, QString *
     validate(copy.output);
     if (copy.ui.previewMode != QLatin1String("source") && copy.ui.previewMode != QLatin1String("worksheet")
         && copy.ui.previewMode != QLatin1String("reference")) {
-        copy.ui.previewMode = QStringLiteral("worksheet");
+        copy.ui.previewMode = QStringLiteral("reference");
     }
 
     QSettings file(path, QSettings::IniFormat);
     file.beginGroup(QStringLiteral("meta"));
-    file.setValue(QStringLiteral("schema"), 1);
+    file.setValue(QStringLiteral("schema"), 2);
     file.endGroup();
 
     file.beginGroup(QStringLiteral("algorithm"));
+    file.setValue(QStringLiteral("segmentation_mode"), copy.algorithm.segmentationMode);
     file.setValue(QStringLiteral("working_size"), copy.algorithm.workingSize);
+    file.setValue(QStringLiteral("color_clusters"), copy.algorithm.colorClusters);
+    file.setValue(QStringLiteral("color_smoothing_px"), copy.algorithm.colorSmoothingPx);
     file.setValue(QStringLiteral("blur_sigma"), copy.algorithm.blurSigma);
     file.setValue(QStringLiteral("auto_levels"), copy.algorithm.autoLevels);
     file.setValue(QStringLiteral("contrast_clip_percent"), copy.algorithm.contrastClipPercent);

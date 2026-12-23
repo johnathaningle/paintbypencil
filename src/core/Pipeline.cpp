@@ -1,5 +1,7 @@
 #include "core/Pipeline.h"
 
+#include "core/ColorImage.h"
+#include "core/ColorSegmenter.h"
 #include "core/GrayImage.h"
 #include "core/HtmlWriter.h"
 #include "core/Segmenter.h"
@@ -27,22 +29,41 @@ PreviewResult analyze(const QImage &source, const AlgorithmSettings &algorithm,
     validate(alg);
     validate(out);
 
-    const GrayImage gray = makeWorkingGray(source, alg.workingSize);
-    if (gray.empty()) {
-        result.error = QStringLiteral("The image could not be converted to a working greyscale image.");
-        return result;
-    }
-
-    const Segmentation segmentation = segmentImage(gray, alg);
-    if (segmentation.regions.empty()) {
-        result.error = QStringLiteral("No regions could be created from this image.");
-        return result;
-    }
-
-    auto document = std::make_shared<VectorDocument>(vectorizeSegmentation(segmentation, alg.boundaryTolerancePx));
-    if (document->regions.empty()) {
-        result.error = QStringLiteral("No vector regions could be created from this image.");
-        return result;
+    std::shared_ptr<VectorDocument> document;
+    if (alg.segmentationMode == QLatin1String("color")) {
+        const ColorImage color = makeWorkingColor(source, alg.workingSize);
+        if (color.empty()) {
+            result.error = QStringLiteral("The image could not be converted to a working color image.");
+            return result;
+        }
+        const Segmentation segmentation = segmentColorImage(color, alg);
+        if (segmentation.regions.empty()) {
+            result.error = QStringLiteral("No color regions could be created from this image.");
+            return result;
+        }
+        document = std::make_shared<VectorDocument>(vectorizeSegmentation(segmentation, alg.boundaryTolerancePx));
+        if (document->regions.empty()) {
+            result.error = QStringLiteral("No vector regions could be created from this image.");
+            return result;
+        }
+        // Segmentation geometry is independent of pencil tones in color mode.
+        applyColorTones(*document, alg);
+    } else {
+        const GrayImage gray = makeWorkingGray(source, alg.workingSize);
+        if (gray.empty()) {
+            result.error = QStringLiteral("The image could not be converted to a working greyscale image.");
+            return result;
+        }
+        const Segmentation segmentation = segmentImage(gray, alg);
+        if (segmentation.regions.empty()) {
+            result.error = QStringLiteral("No regions could be created from this image.");
+            return result;
+        }
+        document = std::make_shared<VectorDocument>(vectorizeSegmentation(segmentation, alg.boundaryTolerancePx));
+        if (document->regions.empty()) {
+            result.error = QStringLiteral("No vector regions could be created from this image.");
+            return result;
+        }
     }
 
     result.layout = layoutSheet(*document, out);

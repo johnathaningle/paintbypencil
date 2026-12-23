@@ -1,10 +1,12 @@
 # Paint by Pencil
 
-A small Qt desktop app that turns an image into a printable **paint-by-numbers worksheet for pencil shading**. Drop in an image, tune how tones are split into regions, and watch the worksheet and greyscale reference update live. When you are ready, generate a self-contained HTML file with:
+A small Qt desktop app that turns an image into a printable **paint-by-numbers worksheet for pencil shading**. Drop in an image, tune how it is split into drawable regions, and watch the greyscale reference update live. When you are ready, generate a self-contained HTML file with:
 
 - a numbered worksheet on page 1, ready to shade;
 - an optional greyscale tone reference on page 2;
 - a legend mapping shade numbers to suggested pencil grades.
+
+The default **Color shapes** mode segments by color and lightness together, then assigns pencil shades from region lightness. That produces regions that follow objects and color boundaries instead of only equal-brightness bands. The original **Tone bands** mode remains available as a legacy fallback.
 
 The output uses no external images, fonts, scripts, or network resources. Open the HTML in a browser and print it to paper or PDF.
 
@@ -36,12 +38,16 @@ For a debug build, use `--preset debug`.
 ## Using the app
 
 1. Drop an image onto the window, use **File → Open image…** (`Ctrl+O`), or run **Open image…** in the side panel.
-2. Adjust the settings on the left. The live preview updates automatically and offers three views: **Source**, **Worksheet**, and **Reference**.
-3. While settings are changing, a fast reduced-detail preview appears first with the status **Draft preview · refining…**. Once settings settle, a full-resolution **Refined preview** replaces it and matches what export will produce. The previous preview stays visible while a new one is being prepared.
-4. Choose **Generate HTML…** (`Ctrl+G`), pick a destination, and open the result in a browser. Export always uses the current full settings and never depends on whether the refined preview has finished.
-5. Print from the browser. Page 1 is the worksheet and page 2 is the shaded reference. Disable **Include shaded reference page** for a one-page print.
+2. Pick a segmentation mode on the left:
+   - **Color shapes (recommended)** finds shape boundaries by color and lightness, then assigns pencil tones from region lightness.
+   - **Tone bands (legacy)** is the original luminance-only pipeline.
+3. Adjust the settings. The live preview updates automatically and offers three views: **Source**, **Worksheet** (numbered outlines), and **Reference** (filled greyscale likeness).
+4. New settings open on **Reference**, so loading an image immediately shows the greyscale result. Source and Worksheet are one click away, and the chosen view is remembered.
+5. While shape settings are changing, a fast reduced-detail preview appears first with the status **Draft preview · refining…**. Once settings settle, a full-resolution **Refined preview** replaces it and matches what export will produce. The previous preview stays visible while a new one is prepared.
+6. Choose **Generate HTML…** (`Ctrl+G`), pick a destination, and open the result in a browser. Export always uses the current full settings and never depends on whether the refined preview has finished.
+7. Print from the browser. Page 1 is the worksheet and page 2 is the shaded reference. Disable **Include shaded reference page** for a one-page print.
 
-The Reference view is always available for inspection, even if the reference page is disabled for export. Paper, orientation, and outline-width changes relayout the preview immediately; only algorithm changes need another segmentation pass. The preview shows the printable figure and legend, not browser page chrome such as the title block and page breaks.
+The Reference view is always available for inspection, even if the reference page is disabled for export. Paper, orientation, and outline-width changes relayout the preview immediately. In Color shapes mode, pencil-tone changes (shade levels, auto levels, contrast clip, gamma) reuse the cached color geometry and only retone/relabel the preview.
 
 If **Open in browser after generating** is enabled, the saved file opens automatically. The original image is never modified.
 
@@ -51,13 +57,16 @@ All controls map directly to keys in the INI file.
 
 | Control | INI key | Default | Range / notes |
 |---|---|---|---|
+| Mode | `segmentation_mode` | `color` | `color` = Color shapes, `tone` = Tone bands |
 | Working size | `working_size` | 1600 px | 400–3000 px; longest side used for segmentation |
-| Pre-blur | `blur_sigma` | 1.0 px | 0–4 px Gaussian blur |
-| Auto levels | `auto_levels` | on | stretches tones before splitting |
+| Color detail | `color_clusters` | 16 | 6–32 palette groups for Color shapes; higher = more color detail and more regions |
+| Edge smoothing | `color_smoothing_px` | 2.0 px | 0–4 px edge-preserving Lab filter for Color shapes |
+| Pre-blur | `blur_sigma` | 1.0 px | 0–4 px Gaussian blur; Tone bands only |
+| Auto levels | `auto_levels` | on | stretches tones before assigning pencil shades |
 | Contrast clip | `contrast_clip_percent` | 0.5% | 0–5% clipped at each end when auto levels is on |
 | Gamma | `gamma` | 1.00 | 0.4–2.5; above 1 lightens midtones |
-| Shade levels | `shade_levels` | 6 | 3–12; code 1 is bare paper |
-| Min region area | `min_region_percent` | 0.16% | 0–5% of page area; small regions merge into the closest-tone neighbour |
+| Shade levels | `shade_levels` | 6 | 3–12; code 1 is bare paper; in Color shapes mode this reassigns tones without re-segmenting |
+| Min region area | `min_region_percent` | 0.16% | 0–5% of page area; small regions merge into the closest-tone (Tone bands) or closest-color (Color shapes) neighbour |
 | Boundary smoothing | `boundary_tolerance_px` | 0.7 px | 0–3 px; automatically reduced if topology validation fails |
 | Paper | `paper` | `a4` | `a4` or `letter` |
 | Orientation | `orientation` | `auto` | `auto`, `portrait`, or `landscape` |
@@ -65,7 +74,9 @@ All controls map directly to keys in the INI file.
 | Include reference page | `include_reference` | on | adds the shaded greyscale page |
 | Open after generating | `open_after_generate` | on | opens the saved HTML in the default browser |
 
-**Restore defaults** resets only segmentation and output settings; saved folders and window geometry are kept.
+In Color shapes mode, regions too narrow to hold a legible number at print scale are also merged into their closest-color neighbour. This removes long slivers that the minimum-area rule alone would keep. As a result the default Santorini test image produces 52 regions, all numbered.
+
+**Restore defaults** resets only segmentation and output settings; saved folders, window geometry, and the chosen preview view are kept.
 
 ## Settings file
 
@@ -81,10 +92,13 @@ Example:
 
 ```ini
 [meta]
-schema=1
+schema=2
 
 [algorithm]
+segmentation_mode=color
 working_size=1600
+color_clusters=16
+color_smoothing_px=2
 blur_sigma=1
 auto_levels=true
 contrast_clip_percent=0.5
@@ -103,31 +117,45 @@ open_after_generate=true
 [ui]
 last_input_dir=/home/me/Pictures
 last_output_dir=/home/me/Documents
-preview_mode=worksheet
+preview_mode=reference
 window_geometry=@ByteArray(...)
 ```
 
-Missing or malformed values fall back to defaults, out-of-range values are clamped, and unknown keys (including keys from future versions) are preserved. The selected live-preview view is stored as `ui.preview_mode` (`source`, `worksheet`, or `reference`).
+Missing or malformed values fall back to defaults, out-of-range values are clamped, and unknown keys (including keys from future versions) are preserved. The selected live-preview view is stored as `ui.preview_mode` (`source`, `worksheet`, or `reference`). Existing files without the new mode keys load the new Color shapes defaults.
 
 ## How it works
 
-1. **Working grayscale.** The image is auto-oriented, composited over white, converted to sRGB, downsampled so its longest side is at most the working size, and reduced to Rec. 709 luma.
-2. **Tone preparation.** Optional Gaussian blur, percentile auto-levels, and gamma produce normalized tones.
-3. **Segmentation.** Tones are quantized into evenly spaced grey targets. Pixels are grouped into 4-connected regions per shade. Regions below the minimum area are merged into the adjacent region with the closest mean tone (ties broken by longest shared border), the merged shade is recalculated, and adjacent equal-shade regions are combined. This repeats until no region is too small.
-4. **Shared boundaries.** Region boundaries are traced as a planar network of half-edges. Chains between junctions are simplified once with Ramer–Douglas–Peucker, so neighboring regions share identical borders and cannot crack or overlap. The simplified network is checked for crossings, overlaps, and non-junction touches; if invalid, the tolerance is halved and retried, down to the exact pixel boundary. Region loops (including holes) are assembled from the shared chains.
-5. **Label placement.** A chamfer distance transform finds a large inscribed circle in each region, preferring the one nearest the region centroid. Labels are sized to fit a conservative text box inside that circle, using a 6–12 pt range at print scale. Regions too thin to hold a legible number are intentionally left unnumbered; the reference page shows their tone.
-6. **Shared sheet layout.** Page geometry, print-scale label fitting, omission counts, legend entries, and target greys are computed once in `pencil_core` for both the live preview and HTML export. The in-app preview paints the vector figure and legend directly with `QPainter`; it does not embed a browser or require QtSvg.
-7. **HTML output.** Inline SVG is laid out for A4/Letter with print CSS. Outlines are drawn once as shared chains; region fills use even-odd paths for holes. Legend swatches show the target grey and a suggested pencil grade (levels from 2H to 8B). The geometry is independent of the display locale.
+### Color shapes (default)
 
-Shade numbers are **shade codes**, not unique region IDs: every region marked `3` gets the same suggested pencil treatment.
+1. **Working color image.** The image is auto-oriented, composited over white, converted to sRGB, and downsampled so its longest side is at most the working size. RGB bytes are converted to CIELAB (D65).
+2. **Edge-preserving smoothing.** A guided filter on each Lab channel reduces grain and tiny fragments while keeping color boundaries. Its radius comes from **Edge smoothing**.
+3. **Color groups.** Deterministic k-means clustering in Lab with `color_clusters` groups is initialized with k-means++ sampling from a deterministic sample of the image. Pixels are assigned to the nearest group.
+4. **Regions and cleanup.** Same-group pixels form 4-connected regions. Small regions are merged into the adjacent region with the closest mean Lab color (ties broken by longest shared border). A second cleanup pass merges regions too narrow to hold a legible number at print scale, repeating until stable. Crucially, adjacent regions are **not** merged just because they receive the same pencil shade.
+5. **Vector geometry.** Shared boundaries are traced once as a planar network of half-edges. Chains between junctions are simplified with Ramer–Douglas–Peucker and validated for crossings, overlaps, and non-junction touches; if invalid, the tolerance is halved and retried. Region loops (including holes) are assembled from the shared chains.
+6. **Pencil tones.** Each final region keeps its mean lightness. Auto-levels (area-weighted over regions), contrast clip, and gamma map those means to the selected number of pencil shades. The raw mean lightness is retained, so changing tone settings can reuse the cached geometry.
+
+### Tone bands (legacy)
+
+1. **Working grayscale.** The image is converted to Rec. 709 luma.
+2. **Tone preparation.** Optional Gaussian blur, percentile auto-levels, and gamma produce normalized tones.
+3. **Segmentation.** Tones are quantized into evenly spaced grey targets. Pixels are grouped into 4-connected regions per shade. Regions below the minimum area are merged into the adjacent region with the closest mean tone, the merged shade is recalculated, and adjacent equal-shade regions are combined. This repeats until no region is too small.
+
+### Shared finishing steps
+
+- **Label placement.** A chamfer distance transform finds a large inscribed circle in each region, preferring the one nearest the region centroid. Labels are sized to fit a conservative text box inside that circle, using a 6–12 pt range at print scale. Regions too thin to hold a legible number are left unnumbered; the preview shows region, numbered, and omitted counts beneath the legend.
+- **Shared sheet layout.** Page geometry, print-scale label fitting, omission counts, legend entries, and target greys are computed once in `pencil_core` for both the live preview and HTML export. The in-app preview paints the vector figure and legend directly with `QPainter`; it does not embed a browser or require QtSvg.
+- **HTML output.** Inline SVG is laid out for A4/Letter with print CSS. Outlines are drawn once as shared chains; region fills use even-odd paths for holes. Legend swatches show the target grey and a suggested pencil grade (levels from 2H to 8B). The geometry is independent of the display locale.
+
+Shade numbers are **shade codes**, not unique region IDs: every region marked `3` gets the same suggested pencil treatment. In Color shapes mode two adjacent regions with different colors can share the same shade code; the boundary between them is preserved.
 
 ### Live preview scheduling
 
 A single `PreviewController` owns the background worker shared by previews and exports:
 
-- Editing is debounced briefly, then a draft pass runs at a longest side capped at 900 px.
+- New image or shape-setting changes are debounced briefly, then a draft pass runs at a longest side capped at 900 px.
 - Once edits settle, a refined pass runs at the selected working size and replaces the draft.
 - Only the newest request may update the UI; superseded results are discarded instead of queued.
+- Output-layout changes reuse the cached vector document. In Color shapes mode, tone-only changes also reuse color geometry and only recompute shades and labels; shape settings (mode, working size, color detail, edge smoothing, region size, boundary smoothing) rerun segmentation.
 - Export takes priority, always runs at full resolution, and pauses preview work until it finishes.
 - Closing cancels pending preview work and waits for any in-flight worker.
 
@@ -141,15 +169,18 @@ ctest --preset release --output-on-failure
 
 The test suite covers:
 
-- image flattening, luma, downsampling, and no-upscale behavior;
-- tone stretching, gamma, clipping fallback, quantization, 4-connectivity, region merging, and random-image invariants;
-- shared-chain vectorization, loops, holes, checkerboards, tolerance fallback, and a pixel-by-pixel check that assembled loops tile the original segmentation exactly;
+- image flattening, luma, color working images, downsampling, and no-upscale behavior;
+- tone stretching, gamma, clipping fallback, quantization, 4-connectivity, tone region merging, and random-image invariants;
+- color shapes: equal-lightness differently colored regions sharing a pencil shade, gradient posterization, color-region invariant checks, region-area cleanup, and a pixel-by-pixel check that assembled loops tile the color segmentation exactly;
+- color tone assignment with auto-levels, gamma, and shade levels, plus retaining raw lightness for fast retoning;
+- the legacy Tone bands pipeline end-to-end;
+- shared-chain vectorization, loops, holes, checkerboards, tolerance fallback, and segmentation tiling;
 - label placement and HTML structure, escaping, print dimensions, inline SVG well-formedness, determinism, locale independence, and shared preview/export layout decisions;
-- INI round-trips, invalid-value handling, non-finite inputs, preservation of unknown keys, and preview-mode persistence;
-- live-preview scheduling: draft/refined sequencing, small-source shortcuts, rapid-change coalescing, cached layout-only updates for paper/orientation/outline changes, ignored export-only options, export priority and preview resumption, and source switching/cleanup;
+- INI round-trips, invalid-value handling, non-finite inputs, preservation of unknown keys, segmentation-mode validation, and preview-mode persistence;
+- live-preview scheduling: draft/refined sequencing, small-source shortcuts, rapid-change coalescing, stale-result rejection, cached layout-only updates, color tone-only retoning without resegmenting, shape changes that do reanalyze, working-size growth reusing a draft then refining, Tone bands reanalysis, export priority and preview resumption, and source switching/cleanup;
 - drag-and-drop acceptance/rejection, preview mode switching, status text, and offscreen rendering of all three preview modes.
 
-The HTML pipeline was also checked by printing generated files to PDF with Chromium at A4 and Letter, portrait and landscape. The live preview was checked in the running app under Xvfb, including mode switching, draft/refined updates after changing shade levels, export after live preview, and persistence of the selected preview mode.
+Generated HTML was printed to PDF with Chromium at A4 and Letter, portrait and landscape. The live preview was checked in the running app under Xvfb, including Color shapes on Reference and Worksheet views, instant retoning after changing shade levels, color-detail updates with draft/refined status, switching to Tone bands, export, and preview-mode persistence.
 
 ## Project layout
 
@@ -157,7 +188,7 @@ The HTML pipeline was also checked by printing generated files to PDF with Chrom
 CMakeLists.txt, CMakePresets.json
 src/
   main.cpp
-  core/          processing, shared sheet layout, HTML generation (pencil_core)
+  core/          image loading, tone/color segmentation, shared sheet layout, HTML (pencil_core)
   app/           settings model, preview controller/pane, main window
 tests/
   test_core.cpp
@@ -168,13 +199,23 @@ tests/
 
 `pencil_core` has no widget dependencies. `PreviewController` runs preview and export jobs on a worker thread via `QtConcurrent::run`; preview updates never lock the UI, while an HTML export disables editing until it finishes, and output is committed atomically with `QSaveFile`.
 
+## Performance notes
+
+On the development machine with the 2667 × 4000 Santorini sample, Release color-shape preview generation measured roughly:
+
+- draft at 900 px: ~0.34 s
+- refined at 1600 px: ~0.9 s
+- refined at 3000 px: ~3 s
+
+Tone bands at 1600 px is roughly 0.3 s. The draft/refined scheduler exists so color segmentation stays responsive while editing; the 3000 px maximum is intentionally a slower high-detail setting.
+
 ## Known limits
 
-- Segmentation is **greyscale-tone based**. Two differently colored objects with the same luminance can become one region, and outlines follow equal-tone bands rather than color edges.
-- Labels are omitted when a region cannot hold a legible number; increasing the minimum region area, reducing shade levels, or reducing detail usually resolves this.
-- Processing happens at the working resolution, so fine detail beyond the working size is intentionally smoothed away. The HTML is vector, not a raster trace of every pixel.
+- Adjacent objects with the same color and lighting still merge in Color shapes mode. Segmentation finds visible color/lightness boundaries; it does not understand objects semantically.
+- Greyscale cannot show hue. Differently colored regions with equal lightness share a pencil grade and are distinguished by outlines and numbers.
+- Color detail is a global palette. Very small, rare colors can fall below the area/thickness cleanup; raising **Color detail** and lowering **Min region area** usually preserves more, at the cost of more regions to shade.
 - Pencil grades are suggestions only; paper, pressure, and sharpening change the actual tone. Use the reference page for target values.
 - The live preview renders the printable figure and legend natively, not the full HTML page. Browser font metrics and page chrome can differ slightly; the exported HTML remains the authority for exact print layout.
-- In-flight preview jobs are superseded rather than interrupted. A refined pass at the maximum 3000 px working size can take around a second on the development machine before the next draft appears if settings change immediately afterward.
-- The app has no preview zoom/pan, presets, undo, batch mode, or direct PDF export; use the browser's print-to-PDF feature.
+- In-flight preview jobs are superseded rather than interrupted. A refined pass at the maximum 3000 px working size can take a few seconds before the next draft appears if settings change immediately afterward.
+- The app has no preview zoom/pan, manual region merge/split, presets, undo, batch mode, or direct PDF export; use the browser's print-to-PDF feature.
 - Extremely noisy/dithered images with the minimum region area set to zero can create very large numbers of regions and consume significant memory. Lower the working size or raise the minimum region area for those images.

@@ -60,12 +60,17 @@ QString settingsDetails(const AlgorithmSettings &alg, const OutputSettings &out)
                              ? QObject::tr("auto levels %1%").arg(alg.contrastClipPercent, 0, 'f', 1)
                              : QObject::tr("no auto levels");
     const QString paper = out.paper == QLatin1String("letter") ? QStringLiteral("Letter") : QStringLiteral("A4");
-    return QObject::tr("%1 px detail \u00b7 %2 shades \u00b7 gamma %3 \u00b7 blur %4 px \u00b7 %5 \u00b7 "
+    const bool colorMode = alg.segmentationMode != QLatin1String("tone");
+    QString shape = colorMode ? QObject::tr("color shapes, %1 clusters, edge smoothing %2 px")
+                                    .arg(alg.colorClusters)
+                                    .arg(alg.colorSmoothingPx, 0, 'f', 1)
+                              : QObject::tr("tone bands, blur %1 px").arg(alg.blurSigma, 0, 'f', 1);
+    return QObject::tr("%1 px detail \u00b7 %2 \u00b7 %3 shades \u00b7 gamma %4 \u00b7 %5 \u00b7 "
                        "min region %6% \u00b7 boundary %7 px \u00b7 %8 %9")
         .arg(alg.workingSize)
+        .arg(shape)
         .arg(alg.shadeLevels)
         .arg(alg.gamma, 0, 'f', 2)
-        .arg(alg.blurSigma, 0, 'f', 1)
         .arg(clip)
         .arg(alg.minRegionPercent, 0, 'f', 2)
         .arg(alg.boundaryTolerancePx, 0, 'f', 1)
@@ -204,8 +209,16 @@ QWidget *MainWindow::buildSettingsPanel()
         return form;
     };
 
-    // Tone and detail.
-    QFormLayout *toneForm = makeForm(tr("Tone and detail"));
+    // Segmentation.
+    QFormLayout *segForm = makeForm(tr("Segmentation"));
+
+    m_segmentationMode = new QComboBox(content);
+    m_segmentationMode->addItem(tr("Color shapes (recommended)"), QStringLiteral("color"));
+    m_segmentationMode->addItem(tr("Tone bands (legacy)"), QStringLiteral("tone"));
+    m_segmentationMode->setToolTip(tr("Color shapes segments by color and lightness together, then assigns pencil "
+                                      "shades from region lightness. Tone bands uses the original lightness-only "
+                                      "banding."));
+    segForm->addRow(tr("Mode"), m_segmentationMode);
 
     m_workingSize = new QSpinBox(content);
     m_workingSize->setRange(kMinWorkingSize, kMaxWorkingSize);
@@ -213,19 +226,41 @@ QWidget *MainWindow::buildSettingsPanel()
     m_workingSize->setSuffix(tr(" px"));
     m_workingSize->setToolTip(tr("Longest side of the image used for segmentation. Higher values preserve finer "
                                  "detail and take longer to process."));
-    toneForm->addRow(tr("Working size"), m_workingSize);
+    segForm->addRow(tr("Working size"), m_workingSize);
 
+    m_colorClustersLabel = new QLabel(tr("Color detail"), content);
+    m_colorClusters = new QSpinBox(content);
+    m_colorClusters->setRange(kMinColorClusters, kMaxColorClusters);
+    m_colorClusters->setToolTip(tr("Number of color groups used to find shape boundaries. Higher values preserve "
+                                   "more colors and small details but create more regions to shade."));
+    segForm->addRow(m_colorClustersLabel, m_colorClusters);
+
+    m_colorSmoothingLabel = new QLabel(tr("Edge smoothing"), content);
+    m_colorSmoothing = new QDoubleSpinBox(content);
+    m_colorSmoothing->setRange(kMinColorSmoothingPx, kMaxColorSmoothingPx);
+    m_colorSmoothing->setSingleStep(0.5);
+    m_colorSmoothing->setDecimals(1);
+    m_colorSmoothing->setSuffix(tr(" px"));
+    m_colorSmoothing->setToolTip(tr("Edge-preserving smoothness for color shapes. Reduces grain and tiny fragments "
+                                    "while keeping color boundaries; 0 disables it."));
+    segForm->addRow(m_colorSmoothingLabel, m_colorSmoothing);
+
+    m_blurLabel = new QLabel(tr("Pre-blur"), content);
     m_blurSigma = new QDoubleSpinBox(content);
     m_blurSigma->setRange(kMinBlurSigma, kMaxBlurSigma);
     m_blurSigma->setSingleStep(0.1);
     m_blurSigma->setDecimals(1);
     m_blurSigma->setSuffix(tr(" px"));
-    m_blurSigma->setToolTip(tr("Gaussian blur before tone separation. Reduces grain and tiny regions; 0 disables it."));
-    toneForm->addRow(tr("Pre-blur"), m_blurSigma);
+    m_blurSigma->setToolTip(tr("Gaussian blur before tone separation in Tone bands mode. Reduces grain and tiny "
+                               "regions; 0 disables it."));
+    segForm->addRow(m_blurLabel, m_blurSigma);
 
-    m_autoLevels = new QCheckBox(tr("Stretch contrast automatically"), content);
+    // Shade and tone.
+    QFormLayout *toneForm = makeForm(tr("Shade and tone"));
+
+    m_autoLevels = new QCheckBox(tr("Stretch tones automatically"), content);
     m_autoLevels->setToolTip(tr("Stretch the darkest and lightest useful tones to full black and white before "
-                                "splitting into shade levels."));
+                                "assigning shade levels."));
     toneForm->addRow(m_autoLevels);
 
     m_contrastClip = new QDoubleSpinBox(content);
@@ -233,7 +268,7 @@ QWidget *MainWindow::buildSettingsPanel()
     m_contrastClip->setSingleStep(0.1);
     m_contrastClip->setDecimals(1);
     m_contrastClip->setSuffix(tr(" %"));
-    m_contrastClip->setToolTip(tr("Percentage of darkest and lightest pixels ignored at each end when stretching "
+    m_contrastClip->setToolTip(tr("Percentage of darkest and lightest tones ignored at each end when stretching "
                                   "contrast."));
     toneForm->addRow(tr("Contrast clip"), m_contrastClip);
 
@@ -246,8 +281,9 @@ QWidget *MainWindow::buildSettingsPanel()
 
     m_shadeLevels = new QSpinBox(content);
     m_shadeLevels->setRange(kMinShadeLevels, kMaxShadeLevels);
-    m_shadeLevels->setToolTip(tr("Number of grey levels, labelled 1 to N. Level 1 is bare paper; each other level "
-                                 "maps to a suggested pencil grade."));
+    m_shadeLevels->setToolTip(tr("Number of pencil shades, labelled 1 to N. Level 1 is bare paper; each other level "
+                                 "maps to a suggested pencil grade. In Color shapes mode, changing this only "
+                                 "reassigns tones and does not redraw segment boundaries."));
     toneForm->addRow(tr("Shade levels"), m_shadeLevels);
 
     // Segments.
@@ -259,7 +295,8 @@ QWidget *MainWindow::buildSettingsPanel()
     m_minRegion->setDecimals(2);
     m_minRegion->setSuffix(tr(" %"));
     m_minRegion->setToolTip(tr("Regions smaller than this share of the page are merged into the adjacent region with "
-                               "the closest mean tone. Larger values give simpler sheets with more legible numbers."));
+                               "the closest mean tone (Tone bands) or closest mean color (Color shapes). Larger "
+                               "values give simpler sheets with more legible numbers."));
     segmentForm->addRow(tr("Min region area"), m_minRegion);
 
     m_boundaryTolerance = new QDoubleSpinBox(content);
@@ -413,8 +450,13 @@ void MainWindow::applySettingsToControls()
 {
     m_applyingControls = true;
 
+    const int modeIndex = m_segmentationMode->findData(m_settings.algorithm.segmentationMode);
+    m_segmentationMode->setCurrentIndex(modeIndex >= 0 ? modeIndex : 0);
     m_workingSize->setValue(m_settings.algorithm.workingSize);
+    m_colorClusters->setValue(m_settings.algorithm.colorClusters);
+    m_colorSmoothing->setValue(m_settings.algorithm.colorSmoothingPx);
     m_blurSigma->setValue(m_settings.algorithm.blurSigma);
+    applyModeUi();
     m_autoLevels->setChecked(m_settings.algorithm.autoLevels);
     m_contrastClip->setValue(m_settings.algorithm.contrastClipPercent);
     m_gamma->setValue(m_settings.algorithm.gamma);
@@ -434,6 +476,17 @@ void MainWindow::applySettingsToControls()
     m_applyingControls = false;
 }
 
+void MainWindow::applyModeUi()
+{
+    const bool colorMode = m_segmentationMode->currentData().toString() == QLatin1String("color");
+    m_colorClustersLabel->setVisible(colorMode);
+    m_colorClusters->setVisible(colorMode);
+    m_colorSmoothingLabel->setVisible(colorMode);
+    m_colorSmoothing->setVisible(colorMode);
+    m_blurLabel->setVisible(!colorMode);
+    m_blurSigma->setVisible(!colorMode);
+}
+
 void MainWindow::connectControls()
 {
     const auto onChanged = [this]() {
@@ -444,8 +497,17 @@ void MainWindow::connectControls()
         onUserSettingsChanged();
     };
 
+    connect(m_segmentationMode, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this, onChanged](int) {
+                applyModeUi();
+                onChanged();
+            });
     connect(m_workingSize, qOverload<int>(&QSpinBox::valueChanged), this,
             [onChanged](int) { onChanged(); });
+    connect(m_colorClusters, qOverload<int>(&QSpinBox::valueChanged), this,
+            [onChanged](int) { onChanged(); });
+    connect(m_colorSmoothing, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+            [onChanged](double) { onChanged(); });
     connect(m_blurSigma, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
             [onChanged](double) { onChanged(); });
     connect(m_autoLevels, &QCheckBox::toggled, this, [this, onChanged](bool checked) {
@@ -478,7 +540,10 @@ void MainWindow::connectControls()
 
 void MainWindow::syncSettingsFromControls()
 {
+    m_settings.algorithm.segmentationMode = m_segmentationMode->currentData().toString();
     m_settings.algorithm.workingSize = m_workingSize->value();
+    m_settings.algorithm.colorClusters = m_colorClusters->value();
+    m_settings.algorithm.colorSmoothingPx = m_colorSmoothing->value();
     m_settings.algorithm.blurSigma = m_blurSigma->value();
     m_settings.algorithm.autoLevels = m_autoLevels->isChecked();
     m_settings.algorithm.contrastClipPercent = m_contrastClip->value();
