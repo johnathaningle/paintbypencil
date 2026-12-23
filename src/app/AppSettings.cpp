@@ -106,11 +106,16 @@ bool loadAppSettings(const QString &path, AppSettings &settings, QString *error)
     file.beginGroup(QStringLiteral("ui"));
     ui.lastInputDir = readString(file, "last_input_dir", ui.lastInputDir);
     ui.lastOutputDir = readString(file, "last_output_dir", ui.lastOutputDir);
+    ui.previewMode = readString(file, "preview_mode", ui.previewMode);
     ui.windowGeometry = file.value(QStringLiteral("window_geometry")).toByteArray();
     file.endGroup();
 
     validate(settings.algorithm);
     validate(settings.output);
+    if (ui.previewMode != QLatin1String("source") && ui.previewMode != QLatin1String("worksheet")
+        && ui.previewMode != QLatin1String("reference")) {
+        ui.previewMode = QStringLiteral("worksheet");
+    }
 
     if (file.status() != QSettings::NoError) {
         if (error)
@@ -132,6 +137,10 @@ bool saveAppSettings(const QString &path, const AppSettings &settings, QString *
     AppSettings copy = settings;
     validate(copy.algorithm);
     validate(copy.output);
+    if (copy.ui.previewMode != QLatin1String("source") && copy.ui.previewMode != QLatin1String("worksheet")
+        && copy.ui.previewMode != QLatin1String("reference")) {
+        copy.ui.previewMode = QStringLiteral("worksheet");
+    }
 
     QSettings file(path, QSettings::IniFormat);
     file.beginGroup(QStringLiteral("meta"));
@@ -160,6 +169,7 @@ bool saveAppSettings(const QString &path, const AppSettings &settings, QString *
     file.beginGroup(QStringLiteral("ui"));
     file.setValue(QStringLiteral("last_input_dir"), copy.ui.lastInputDir);
     file.setValue(QStringLiteral("last_output_dir"), copy.ui.lastOutputDir);
+    file.setValue(QStringLiteral("preview_mode"), copy.ui.previewMode);
     file.setValue(QStringLiteral("window_geometry"), copy.ui.windowGeometry);
     file.endGroup();
 

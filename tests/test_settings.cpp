@@ -68,6 +68,7 @@ void SettingsTests::saveAndLoadRoundTrip()
     original.output.openAfterGenerate = false;
     original.ui.lastInputDir = dir.filePath(QStringLiteral("inputs"));
     original.ui.lastOutputDir = dir.filePath(QStringLiteral("outputs"));
+    original.ui.previewMode = QStringLiteral("reference");
     original.ui.windowGeometry = QByteArray("geometry-bytes");
 
     QString error;
@@ -100,6 +101,7 @@ void SettingsTests::saveAndLoadRoundTrip()
     QCOMPARE(loaded.output.openAfterGenerate, original.output.openAfterGenerate);
     QCOMPARE(loaded.ui.lastInputDir, original.ui.lastInputDir);
     QCOMPARE(loaded.ui.lastOutputDir, original.ui.lastOutputDir);
+    QCOMPARE(loaded.ui.previewMode, QStringLiteral("reference"));
     QCOMPARE(loaded.ui.windowGeometry, original.ui.windowGeometry);
 }
 
@@ -129,6 +131,7 @@ open_after_generate=0
 
 [ui]
 last_input_dir=/tmp/example
+preview_mode=sideways
 )");
     file.close();
 
@@ -149,6 +152,7 @@ last_input_dir=/tmp/example
     QCOMPARE(settings.output.includeReference, true);
     QCOMPARE(settings.output.openAfterGenerate, false);
     QCOMPARE(settings.ui.lastInputDir, QStringLiteral("/tmp/example"));
+    QCOMPARE(settings.ui.previewMode, QStringLiteral("worksheet"));
 }
 
 void SettingsTests::unknownKeysSurviveSave()

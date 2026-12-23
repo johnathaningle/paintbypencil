@@ -145,6 +145,7 @@ private slots:
     void htmlIsSelfContainedWellFormedAndEscaped();
     void htmlRespectsPaperOrientationAndReferenceSwitch();
     void htmlIsDeterministicAndLocaleIndependent();
+    void sharedSheetLayoutDrivesPreviewAndHtml();
 };
 
 void CoreTests::workingGrayHandlesAlphaLumaAndDownscale()
@@ -620,6 +621,86 @@ void CoreTests::htmlIsDeterministicAndLocaleIndependent()
     QVERIFY(german.error.isEmpty());
     QCOMPARE(german.html, first.html);
     QVERIFY(!first.html.contains(",00\""));
+}
+
+void CoreTests::sharedSheetLayoutDrivesPreviewAndHtml()
+{
+    AlgorithmSettings alg;
+    alg.workingSize = 400; // test image is smaller, so it is not upscaled
+    alg.blurSigma = 0.0;
+    alg.autoLevels = false;
+    alg.gamma = 1.0;
+    alg.shadeLevels = 5;
+    alg.minRegionPercent = 0.5;
+    alg.boundaryTolerancePx = 0.7;
+
+    OutputSettings out;
+    out.paper = QStringLiteral("a4");
+    out.orientation = QStringLiteral("auto");
+    out.lineWidthMm = 0.3;
+    out.includeReference = true;
+
+    const QImage image = makeTestImage();
+    const PreviewResult preview = generatePreview(image, alg, out);
+    QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
+    QVERIFY(preview.document != nullptr);
+
+    // The preview result carries exactly the layout the HTML writer uses.
+    const SheetLayout recomputed = layoutSheet(*preview.document, out);
+    QCOMPARE(preview.layout.pageWidthMm, recomputed.pageWidthMm);
+    QCOMPARE(preview.layout.pageHeightMm, recomputed.pageHeightMm);
+    QCOMPARE(preview.layout.landscape, recomputed.landscape);
+    QCOMPARE(preview.layout.labels.size(), recomputed.labels.size());
+    QCOMPARE(preview.layout.omittedLabels, recomputed.omittedLabels);
+    QCOMPARE(preview.layout.legend.size(), recomputed.legend.size());
+    for (std::size_t i = 0; i < preview.layout.legend.size(); ++i) {
+        QCOMPARE(preview.layout.legend[i].code, recomputed.legend[i].code);
+        QCOMPARE(preview.layout.legend[i].gray, recomputed.legend[i].gray);
+        QCOMPARE(preview.layout.legend[i].label, recomputed.legend[i].label);
+    }
+    for (std::size_t i = 0; i < preview.layout.labels.size(); ++i) {
+        QCOMPARE(preview.layout.labels[i].code, recomputed.labels[i].code);
+        QCOMPARE(preview.layout.labels[i].x, recomputed.labels[i].x);
+        QCOMPARE(preview.layout.labels[i].y, recomputed.labels[i].y);
+        QCOMPARE(preview.layout.labels[i].fontPx, recomputed.labels[i].fontPx);
+    }
+
+    HtmlOptions options;
+    options.title = QStringLiteral("Shared layout");
+    options.paper = out.paper;
+    options.orientation = out.orientation;
+    options.lineWidthMm = out.lineWidthMm;
+    options.includeReference = out.includeReference;
+    HtmlStats htmlStats;
+    const QByteArray html = renderWorksheetHtml(*preview.document, preview.layout, options, &htmlStats);
+    QVERIFY(!html.isEmpty());
+    QCOMPARE(htmlStats.labeledRegions, static_cast<int>(preview.layout.labels.size()));
+    QCOMPARE(htmlStats.omittedLabels, preview.layout.omittedLabels);
+    QCOMPARE(html.count("<text "), static_cast<qsizetype>(preview.layout.labels.size()));
+    QCOMPARE(static_cast<int>(preview.layout.labels.size()) + preview.layout.omittedLabels,
+             static_cast<int>(preview.document->regions.size()));
+    for (const LegendEntry &entry : preview.layout.legend) {
+        QVERIFY2(html.contains(entry.label.toUtf8()), qPrintable(entry.label));
+    }
+
+    const GenerationResult exported = generateWorksheet(image, alg, out, QStringLiteral("Shared layout"));
+    QVERIFY2(exported.error.isEmpty(), qPrintable(exported.error));
+    QCOMPARE(exported.stats.regionCount, static_cast<int>(preview.document->regions.size()));
+    QCOMPARE(exported.stats.labeledRegions, static_cast<int>(preview.layout.labels.size()));
+    QCOMPARE(exported.stats.omittedLabels, preview.layout.omittedLabels);
+    QVERIFY(std::abs(exported.stats.mmPerPixel - preview.layout.worksheetScale) < 1e-12);
+    QVERIFY(exported.html.contains("outline 0.30 mm"));
+
+    OutputSettings letterPortrait = out;
+    letterPortrait.paper = QStringLiteral("letter");
+    letterPortrait.orientation = QStringLiteral("portrait");
+    const SheetLayout otherLayout = layoutSheet(*preview.document, letterPortrait);
+    QCOMPARE(otherLayout.pageWidthMm, 215.9);
+    QCOMPARE(otherLayout.pageHeightMm, 279.4);
+    QVERIFY(!otherLayout.landscape);
+    QVERIFY(otherLayout.worksheetScale > 0.0);
+    QVERIFY(otherLayout.referenceScale > 0.0);
+    QCOMPARE(otherLayout.lineWidthMm, out.lineWidthMm);
 }
 
 QTEST_GUILESS_MAIN(CoreTests)

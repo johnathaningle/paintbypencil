@@ -1,9 +1,8 @@
 #pragma once
 
 #include "app/AppSettings.h"
-#include "core/Pipeline.h"
+#include "app/PreviewController.h"
 
-#include <QFutureWatcher>
 #include <QImage>
 #include <QMainWindow>
 
@@ -22,7 +21,7 @@ class QTimer;
 
 namespace pencil {
 
-class DropArea;
+class PreviewPane;
 
 class MainWindow : public QMainWindow
 {
@@ -58,7 +57,7 @@ private:
     void openImageDialog();
     bool loadImageFile(const QString &path);
     void requestGenerate();
-    void onGenerationFinished();
+    void onExportFinished(const GenerationResult &result);
     void restoreDefaults();
     void showAbout();
 
@@ -72,9 +71,9 @@ private:
     bool m_busy = false;
     bool m_applyingControls = false;
 
-    QFutureWatcher<GenerationResult> m_watcher;
     QTimer *m_saveTimer = nullptr;
-    DropArea *m_dropArea = nullptr;
+    PreviewController *m_previewController = nullptr;
+    PreviewPane *m_previewPane = nullptr;
     QFrame *m_sidePanel = nullptr;
     QPushButton *m_generateButton = nullptr;
     QPushButton *m_openButton = nullptr;

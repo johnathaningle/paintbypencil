@@ -1,6 +1,6 @@
 # Paint by Pencil
 
-A small Qt desktop app that turns an image into a printable **paint-by-numbers worksheet for pencil shading**. Drop in an image, tune how tones are split into regions, and generate a self-contained HTML file with:
+A small Qt desktop app that turns an image into a printable **paint-by-numbers worksheet for pencil shading**. Drop in an image, tune how tones are split into regions, and watch the worksheet and greyscale reference update live. When you are ready, generate a self-contained HTML file with:
 
 - a numbered worksheet on page 1, ready to shade;
 - an optional greyscale tone reference on page 2;
@@ -35,10 +35,13 @@ For a debug build, use `--preset debug`.
 
 ## Using the app
 
-1. Drop an image onto the canvas, use **File → Open image…** (`Ctrl+O`), or run **Open image…** in the side panel.
-2. Adjust the settings on the left. The preview always shows the original image; the generated HTML is the worksheet preview.
-3. Choose **Generate HTML…** (`Ctrl+G`), pick a destination, and open the result in a browser.
-4. Print from the browser. Page 1 is the worksheet and page 2 is the shaded reference. Disable **Include shaded reference page** for a one-page print.
+1. Drop an image onto the window, use **File → Open image…** (`Ctrl+O`), or run **Open image…** in the side panel.
+2. Adjust the settings on the left. The live preview updates automatically and offers three views: **Source**, **Worksheet**, and **Reference**.
+3. While settings are changing, a fast reduced-detail preview appears first with the status **Draft preview · refining…**. Once settings settle, a full-resolution **Refined preview** replaces it and matches what export will produce. The previous preview stays visible while a new one is being prepared.
+4. Choose **Generate HTML…** (`Ctrl+G`), pick a destination, and open the result in a browser. Export always uses the current full settings and never depends on whether the refined preview has finished.
+5. Print from the browser. Page 1 is the worksheet and page 2 is the shaded reference. Disable **Include shaded reference page** for a one-page print.
+
+The Reference view is always available for inspection, even if the reference page is disabled for export. Paper, orientation, and outline-width changes relayout the preview immediately; only algorithm changes need another segmentation pass. The preview shows the printable figure and legend, not browser page chrome such as the title block and page breaks.
 
 If **Open in browser after generating** is enabled, the saved file opens automatically. The original image is never modified.
 
@@ -100,10 +103,11 @@ open_after_generate=true
 [ui]
 last_input_dir=/home/me/Pictures
 last_output_dir=/home/me/Documents
+preview_mode=worksheet
 window_geometry=@ByteArray(...)
 ```
 
-Missing or malformed values fall back to defaults, out-of-range values are clamped, and unknown keys (including keys from future versions) are preserved.
+Missing or malformed values fall back to defaults, out-of-range values are clamped, and unknown keys (including keys from future versions) are preserved. The selected live-preview view is stored as `ui.preview_mode` (`source`, `worksheet`, or `reference`).
 
 ## How it works
 
@@ -112,9 +116,22 @@ Missing or malformed values fall back to defaults, out-of-range values are clamp
 3. **Segmentation.** Tones are quantized into evenly spaced grey targets. Pixels are grouped into 4-connected regions per shade. Regions below the minimum area are merged into the adjacent region with the closest mean tone (ties broken by longest shared border), the merged shade is recalculated, and adjacent equal-shade regions are combined. This repeats until no region is too small.
 4. **Shared boundaries.** Region boundaries are traced as a planar network of half-edges. Chains between junctions are simplified once with Ramer–Douglas–Peucker, so neighboring regions share identical borders and cannot crack or overlap. The simplified network is checked for crossings, overlaps, and non-junction touches; if invalid, the tolerance is halved and retried, down to the exact pixel boundary. Region loops (including holes) are assembled from the shared chains.
 5. **Label placement.** A chamfer distance transform finds a large inscribed circle in each region, preferring the one nearest the region centroid. Labels are sized to fit a conservative text box inside that circle, using a 6–12 pt range at print scale. Regions too thin to hold a legible number are intentionally left unnumbered; the reference page shows their tone.
-6. **HTML output.** Inline SVG is laid out for A4/Letter with print CSS. Outlines are drawn once as shared chains; region fills use even-odd paths for holes. Legend swatches show the target grey and a suggested pencil grade (levels from 2H to 8B). The geometry is independent of the display locale.
+6. **Shared sheet layout.** Page geometry, print-scale label fitting, omission counts, legend entries, and target greys are computed once in `pencil_core` for both the live preview and HTML export. The in-app preview paints the vector figure and legend directly with `QPainter`; it does not embed a browser or require QtSvg.
+7. **HTML output.** Inline SVG is laid out for A4/Letter with print CSS. Outlines are drawn once as shared chains; region fills use even-odd paths for holes. Legend swatches show the target grey and a suggested pencil grade (levels from 2H to 8B). The geometry is independent of the display locale.
 
 Shade numbers are **shade codes**, not unique region IDs: every region marked `3` gets the same suggested pencil treatment.
+
+### Live preview scheduling
+
+A single `PreviewController` owns the background worker shared by previews and exports:
+
+- Editing is debounced briefly, then a draft pass runs at a longest side capped at 900 px.
+- Once edits settle, a refined pass runs at the selected working size and replaces the draft.
+- Only the newest request may update the UI; superseded results are discarded instead of queued.
+- Export takes priority, always runs at full resolution, and pauses preview work until it finishes.
+- Closing cancels pending preview work and waits for any in-flight worker.
+
+No preview job locks the settings or shows a busy cursor; only HTML export does.
 
 ## Tests
 
@@ -127,11 +144,12 @@ The test suite covers:
 - image flattening, luma, downsampling, and no-upscale behavior;
 - tone stretching, gamma, clipping fallback, quantization, 4-connectivity, region merging, and random-image invariants;
 - shared-chain vectorization, loops, holes, checkerboards, tolerance fallback, and a pixel-by-pixel check that assembled loops tile the original segmentation exactly;
-- label placement and HTML structure, escaping, print dimensions, inline SVG well-formedness, determinism, and locale independence;
-- INI round-trips, invalid-value handling, non-finite inputs, and preservation of unknown keys;
-- drag-and-drop acceptance/rejection and preview state.
+- label placement and HTML structure, escaping, print dimensions, inline SVG well-formedness, determinism, locale independence, and shared preview/export layout decisions;
+- INI round-trips, invalid-value handling, non-finite inputs, preservation of unknown keys, and preview-mode persistence;
+- live-preview scheduling: draft/refined sequencing, small-source shortcuts, rapid-change coalescing, cached layout-only updates for paper/orientation/outline changes, ignored export-only options, export priority and preview resumption, and source switching/cleanup;
+- drag-and-drop acceptance/rejection, preview mode switching, status text, and offscreen rendering of all three preview modes.
 
-The HTML pipeline was also checked by printing generated files to PDF with Chromium at A4 and Letter, portrait and landscape.
+The HTML pipeline was also checked by printing generated files to PDF with Chromium at A4 and Letter, portrait and landscape. The live preview was checked in the running app under Xvfb, including mode switching, draft/refined updates after changing shade levels, export after live preview, and persistence of the selected preview mode.
 
 ## Project layout
 
@@ -139,15 +157,16 @@ The HTML pipeline was also checked by printing generated files to PDF with Chrom
 CMakeLists.txt, CMakePresets.json
 src/
   main.cpp
-  core/          pure processing and HTML generation (pencil_core)
-  app/           settings model, drop area, main window
+  core/          processing, shared sheet layout, HTML generation (pencil_core)
+  app/           settings model, preview controller/pane, main window
 tests/
   test_core.cpp
   test_settings.cpp
   test_ui.cpp
+  test_preview_controller.cpp
 ```
 
-`pencil_core` has no widget dependencies. Generation runs on a worker thread via `QtConcurrent::run`; the UI is locked while a worksheet is being produced, and output is committed atomically with `QSaveFile`.
+`pencil_core` has no widget dependencies. `PreviewController` runs preview and export jobs on a worker thread via `QtConcurrent::run`; preview updates never lock the UI, while an HTML export disables editing until it finishes, and output is committed atomically with `QSaveFile`.
 
 ## Known limits
 
@@ -155,5 +174,7 @@ tests/
 - Labels are omitted when a region cannot hold a legible number; increasing the minimum region area, reducing shade levels, or reducing detail usually resolves this.
 - Processing happens at the working resolution, so fine detail beyond the working size is intentionally smoothed away. The HTML is vector, not a raster trace of every pixel.
 - Pencil grades are suggestions only; paper, pressure, and sharpening change the actual tone. Use the reference page for target values.
-- The app has no presets, undo, batch mode, or direct PDF export; use the browser's print-to-PDF feature.
+- The live preview renders the printable figure and legend natively, not the full HTML page. Browser font metrics and page chrome can differ slightly; the exported HTML remains the authority for exact print layout.
+- In-flight preview jobs are superseded rather than interrupted. A refined pass at the maximum 3000 px working size can take around a second on the development machine before the next draft appears if settings change immediately afterward.
+- The app has no preview zoom/pan, presets, undo, batch mode, or direct PDF export; use the browser's print-to-PDF feature.
 - Extremely noisy/dithered images with the minimum region area set to zero can create very large numbers of regions and consume significant memory. Lower the working size or raise the minimum region area for those images.

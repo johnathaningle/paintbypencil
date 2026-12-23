@@ -29,6 +29,8 @@ add_library(pencil_core STATIC
     src/core/Labeler.cpp
     src/core/Vectorizer.h
     src/core/Vectorizer.cpp
+    src/core/SheetLayout.h
+    src/core/SheetLayout.cpp
     src/core/HtmlWriter.h
     src/core/HtmlWriter.cpp
     src/core/Pipeline.h
@@ -43,8 +45,10 @@ qt_add_executable(paintbypencil WIN32 MACOSX_BUNDLE
     src/main.cpp
     src/app/AppSettings.h
     src/app/AppSettings.cpp
-    src/app/DropArea.h
-    src/app/DropArea.cpp
+    src/app/PreviewController.h
+    src/app/PreviewController.cpp
+    src/app/PreviewPane.h
+    src/app/PreviewPane.cpp
     src/app/MainWindow.h
     src/app/MainWindow.cpp
 )

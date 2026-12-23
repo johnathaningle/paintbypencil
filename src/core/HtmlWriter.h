@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/SheetLayout.h"
 #include "core/Types.h"
 
 #include <QByteArray>
@@ -22,7 +23,12 @@ struct HtmlStats {
     double mmPerPixel = 0.0;
 };
 
-// Render a self-contained, print-ready HTML document with inline SVG.
+// Render using a previously computed layout (preferred by the pipeline so export and preview
+// share the exact same label decisions).
+QByteArray renderWorksheetHtml(const VectorDocument &document, const SheetLayout &layout,
+                               const HtmlOptions &options, HtmlStats *stats = nullptr);
+
+// Convenience overload: compute the layout from the output options in HtmlOptions.
 QByteArray renderWorksheetHtml(const VectorDocument &document, const HtmlOptions &options,
                                HtmlStats *stats = nullptr);
 
