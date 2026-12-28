@@ -3,6 +3,7 @@
 #include <QString>
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace pencil {
@@ -54,6 +55,7 @@ struct ColorImage {
 struct Region {
     int area = 0;
     double meanTone = 0.0;
+    double detail = 0.0;                 // automatic detail importance in [0, 1]
     int shade = 0;                       // 0-based shade code, output uses shade + 1
 };
 
@@ -80,6 +82,7 @@ struct RegionGeometry {
     int shade = 0;
     int area = 0;
     double meanTone = 0.0;
+    double detail = 0.0;                 // automatic detail importance in [0, 1]
     std::vector<std::vector<LatticePoint>> loops; // closed: first == last
 };
 
@@ -97,6 +100,9 @@ struct VectorDocument {
     std::vector<BoundaryChain> chains;
     std::vector<RegionGeometry> regions;
     std::vector<LabelAnchor> labels;     // parallel to regions
+    // Per-region neighbours and shared boundary length, parallel to regions. Used by tone
+    // assignment to keep local contrast without re-running segmentation.
+    std::vector<std::vector<std::pair<int, int>>> adjacency;
 };
 
 } // namespace pencil

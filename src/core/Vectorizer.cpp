@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -575,6 +576,39 @@ VectorDocument vectorizeSegmentation(const Segmentation &segmentation, double to
         doc.regions[i].shade = segmentation.regions[i].shade;
         doc.regions[i].area = segmentation.regions[i].area;
         doc.regions[i].meanTone = segmentation.regions[i].meanTone;
+        doc.regions[i].detail = segmentation.regions[i].detail;
+    }
+
+    // Shared boundary lengths between adjacent regions, used for local tone adaptation.
+    doc.adjacency.resize(doc.regions.size());
+    if (segmentation.regionAt.size() >= static_cast<std::size_t>(segmentation.width)
+                                          * static_cast<std::size_t>(segmentation.height)
+        && segmentation.width > 0 && segmentation.height > 0) {
+        std::vector<std::map<int, int>> maps(doc.regions.size());
+        const int width = segmentation.width;
+        const int height = segmentation.height;
+        const auto add = [&](int a, int b) {
+            if (a == b || a < 0 || b < 0 || a >= static_cast<int>(maps.size())
+                || b >= static_cast<int>(maps.size()))
+                return;
+            ++maps[static_cast<std::size_t>(a)][b];
+            ++maps[static_cast<std::size_t>(b)][a];
+        };
+        for (int y = 0; y < height; ++y) {
+            const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
+            for (int x = 0; x < width; ++x) {
+                const int a = segmentation.regionAt[row + static_cast<std::size_t>(x)];
+                if (x + 1 < width)
+                    add(a, segmentation.regionAt[row + static_cast<std::size_t>(x + 1)]);
+                if (y + 1 < height)
+                    add(a, segmentation.regionAt[row + static_cast<std::size_t>(x) + static_cast<std::size_t>(width)]);
+            }
+        }
+        for (std::size_t i = 0; i < maps.size(); ++i) {
+            doc.adjacency[i].reserve(maps[i].size());
+            for (const auto &[neighbour, shared] : maps[i])
+                doc.adjacency[i].emplace_back(neighbour, shared);
+        }
     }
 
     BoundaryContext context(segmentation);

@@ -249,7 +249,8 @@ QWidget *MainWindow::buildSettingsPanel()
     m_colorClusters = new QSpinBox(content);
     m_colorClusters->setRange(kMinColorClusters, kMaxColorClusters);
     m_colorClusters->setToolTip(tr("Number of color groups used to find shape boundaries. Higher values preserve "
-                                   "more colors and small details but create more regions to shade."));
+                                   "more colors and small details but create more regions to shade. A detected "
+                                   "detailed skin or face area also gets its own local color groups."));
     segForm->addRow(m_colorClustersLabel, m_colorClusters);
 
     m_colorSmoothingLabel = new QLabel(tr("Edge smoothing"), content);

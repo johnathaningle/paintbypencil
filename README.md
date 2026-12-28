@@ -6,7 +6,7 @@ A small Qt desktop app that turns an image into a printable **paint-by-numbers w
 - an optional greyscale tone reference on page 2;
 - a legend mapping shade numbers to suggested pencil grades.
 
-The default **Color shapes** mode segments by color and lightness together, then assigns pencil shades from region lightness. That produces regions that follow objects and color boundaries instead of only equal-brightness bands. For portraits and other detailed subjects, drag a **Focus area** rectangle over the face or important detail so that area keeps finer color groups, less smoothing, and thinner regions. The original **Tone bands** mode remains available as a legacy fallback.
+The default **Color shapes** mode segments by color and lightness together, then assigns pencil shades from region lightness. That produces regions that follow objects and color boundaries instead of only equal-brightness bands. Fine, characterizing detail (eyes, lips, glasses, jewellery, small features) is detected automatically and protected from cleanup, and a detailed skin/face zone gets its own local color palette so faces are not reduced to a few flat blobs. For portraits and other detailed subjects you can still drag a **Focus area** rectangle over the face or important detail to devote even more color groups and much smaller cleanup thresholds to that area. The original **Tone bands** mode remains available as a legacy fallback.
 
 The output uses no external images, fonts, scripts, or network resources. Open the HTML in a browser and print it to paper or PDF.
 
@@ -47,7 +47,7 @@ For a debug build, use `--preset debug`.
 6. Choose **Generate HTML…** (`Ctrl+G`), pick a destination, and open the result in a browser. Export always uses the current full settings and never depends on whether the refined preview has finished.
 7. Print from the browser. Page 1 is the worksheet and page 2 is the shaded reference. Disable **Include shaded reference page** for a one-page print.
 
-For portraits and other detailed subjects, use **Focus area** in the preview toolbar: click it, then drag a rectangle over the face or detail that matters. The area gets more color groups, no smoothing, and much smaller area/thickness cleanup thresholds, while high-contrast fine features elsewhere are also protected automatically. Focus regions may remain unnumbered when they are too small for a legible label; their outlines and tone fill are still kept. Click **Clear** to return to uniform cleanup. The focus rectangle belongs to the current image and is cleared when another image is loaded; it is not written to the settings file.
+For portraits and other detailed subjects, use **Focus area** in the preview toolbar: click it, then drag a rectangle over the face or detail that matters. The area gets more color groups and much smaller area/thickness cleanup thresholds, while high-contrast fine features elsewhere are protected automatically by a multi-scale detail-importance map. Even without a focus rectangle, an automatically detected detailed skin/face zone is segmented with its own local palette; focus is the manual override when that heuristic misses a subject. Focus regions may remain unnumbered when they are too small for a legible label; their outlines and tone fill are still kept. Click **Clear** to return to uniform focus handling. The focus rectangle belongs to the current image and is cleared when another image is loaded; it is not written to the settings file.
 
 The Reference view is always available for inspection, even if the reference page is disabled for export. Paper, orientation, and outline-width changes relayout the preview immediately. In Color shapes mode, pencil-tone changes (shade levels, auto levels, contrast clip, gamma) reuse the cached color geometry and only retone/relabel the preview; focus and other shape changes rerun segmentation.
 
@@ -61,7 +61,7 @@ All controls map directly to keys in the INI file.
 |---|---|---|---|
 | Mode | `segmentation_mode` | `color` | `color` = Color shapes, `tone` = Tone bands |
 | Working size | `working_size` | 1600 px | 400–3000 px; longest side used for segmentation |
-| Color detail | `color_clusters` | 16 | 6–32 palette groups for Color shapes; higher = more color detail and more regions |
+| Color detail | `color_clusters` | 16 | 6–32 palette groups for Color shapes (plus half as many local groups in an auto-detected detailed skin zone); higher = more color detail and more regions |
 | Edge smoothing | `color_smoothing_px` | 2.0 px | 0–4 px edge-preserving Lab filter for Color shapes |
 | Pre-blur | `blur_sigma` | 1.0 px | 0–4 px Gaussian blur; Tone bands only |
 | Auto levels | `auto_levels` | on | stretches tones before assigning pencil shades |
@@ -76,7 +76,7 @@ All controls map directly to keys in the INI file.
 | Include reference page | `include_reference` | on | adds the shaded greyscale page |
 | Open after generating | `open_after_generate` | on | opens the saved HTML in the default browser |
 
-In Color shapes mode, regions too narrow to hold a legible number at print scale are also merged into their closest-color neighbour. Regions inside the focus rectangle, and high-contrast detail regions outside it, are allowed to stay smaller and thinner so eyes, lips, glasses frames, and similar features survive. With no focus rectangle, the default Santorini test image produces 51 regions, all numbered.
+In Color shapes mode, regions too narrow to hold a legible number at print scale are also merged into their closest-color neighbour. Regions inside the focus rectangle, regions in automatically detailed areas, and high-contrast detail regions outside it are allowed to stay smaller and thinner so eyes, lips, glasses frames, and similar features survive; low-detail slivers are cleaned more aggressively. Region and unnumbered counts depend on the image and settings and are shown in the preview below the legend.
 
 **Restore defaults** resets only segmentation and output settings; saved folders, window geometry, and the chosen preview view are kept.
 
@@ -130,11 +130,13 @@ Missing or malformed values fall back to defaults, out-of-range values are clamp
 ### Color shapes (default)
 
 1. **Working color image.** The image is auto-oriented, composited over white, converted to sRGB, and downsampled so its longest side is at most the working size. RGB bytes are converted to CIELAB (D65).
-2. **Focus-aware smoothing.** A guided filter on each Lab channel reduces grain and tiny fragments while keeping color boundaries. Its radius comes from **Edge smoothing**. When a focus rectangle is active, pixels inside it keep their original unsmoothed Lab values for maximum facial detail; edge strength for the importance pass is still measured from the smoothed image.
-3. **Luminance-weighted color groups.** Deterministic k-means clustering in Lab with `color_clusters` groups uses lightness at a higher weight than chroma, so groups follow facial planes and shading more than small skin-temperature shifts. With focus active, 55% of the sampling budget comes from inside the rectangle, steering more color groups toward the subject. Pixels are then assigned to the nearest group.
-4. **Regions and cleanup.** Same-group pixels form 4-connected regions. Small regions are merged into the adjacent region with the closest mean Lab color (ties broken by longest shared border). Regions with at least 15% of their pixels inside the focus rectangle use much smaller area and thickness thresholds; regions with high mean local lightness gradient receive a partial exemption everywhere. A drawability pass repeats until only non-protected slivers are merged. Crucially, adjacent regions are **not** merged just because they receive the same pencil shade.
-5. **Vector geometry.** Shared boundaries are traced once as a planar network of half-edges. Chains between junctions are simplified with Ramer–Douglas–Peucker and validated for crossings, overlaps, and non-junction touches; if invalid, the tolerance is halved and retried. Region loops (including holes) are assembled from the shared chains.
-6. **Pencil tones.** Each final region keeps its mean lightness. Auto-levels (area-weighted over regions), contrast clip, and gamma map those means to the selected number of pencil shades. Light tones receive low shade codes (1 = bare paper, then light grades); dark tones receive high codes (dark pencils). The raw mean lightness is retained, so changing tone settings can reuse the cached geometry.
+2. **Focus-aware smoothing.** A guided filter on each Lab channel reduces grain and tiny fragments while keeping color boundaries. Its radius comes from **Edge smoothing**. Edge strength is measured on the smoothed image across all Lab channels (not only lightness), so hue boundaries such as lips, eyes, and colored objects are detected too.
+3. **Detail-importance map.** Local Lab-edge density is smoothed at two scales to estimate how much characterizing detail surrounds each pixel. This map is 0 on flat areas and approaches 1 around fine features. It drives importance-weighted palette sampling, cleanup protection, and the local tone adaptation pass.
+4. **Luminance-weighted color groups.** Deterministic k-means clustering in Lab with `color_clusters` groups uses lightness at a higher weight than chroma, so groups follow facial planes and shading more than small skin-temperature shifts. Sampling is weighted toward detailed areas so the palette is not consumed by large flat background regions. When a focus rectangle is active, 55% of the sampling budget comes from inside it, steering more color groups toward the rectangle.
+5. **Automatic portrait zone.** With no focus rectangle, the largest connected skin-colored area with real internal edge detail is detected and its enclosed holes (eyes, mouth, nostrils) are filled. Pixels in that zone are assigned to a local palette of roughly half `color_clusters` groups instead of the global palette, giving faces their own color groups for skin planes, eyes, and lips without starving the background.
+6. **Regions and cleanup.** Same-group pixels form 4-connected regions. Small regions are merged into the adjacent region with the closest mean Lab color (ties broken by longest shared border). Regions with at least 15% of their pixels inside the focus rectangle, or with high automatic detail importance, use much smaller area and thickness thresholds; low-detail slivers are cleaned more aggressively. A drawability pass repeats until only non-protected slivers are merged. Crucially, adjacent regions are **not** merged just because they receive the same pencil shade.
+7. **Vector geometry.** Shared boundaries are traced once as a planar network of half-edges. Chains between junctions are simplified with Ramer–Douglas–Peucker and validated for crossings, overlaps, and non-junction touches; if invalid, the tolerance is halved and retried. Region loops (including holes) are assembled from the shared chains.
+8. **Pencil tones.** Each final region keeps its mean lightness. Before quantization, region tones are locally contrast-adjusted over the region-adjacency graph: detailed regions have their local spread expanded so subtle facial planes map to distinct pencil shades instead of collapsing into one flat tone. Auto-levels (area-weighted over regions), contrast clip, and gamma then map those means to the selected number of pencil shades. Light tones receive low shade codes (1 = bare paper, then light grades); dark tones receive high codes (dark pencils). The raw mean lightness is retained, so changing tone settings can reuse the cached geometry.
 
 ### Tone bands (legacy)
 
@@ -175,7 +177,7 @@ The test suite covers:
 - tone stretching, gamma, clipping fallback, quantization, 4-connectivity, tone region merging, and random-image invariants;
 - color shapes: equal-lightness differently colored regions sharing a pencil shade, gradient posterization, color-region invariant checks, region-area cleanup, and a pixel-by-pixel check that assembled loops tile the color segmentation exactly;
 - color tone assignment with auto-levels, gamma, and shade levels, verifying that dark regions receive darker pencil codes and that raw lightness is retained for fast retoning;
-- focus-aware segmentation: a subtle thin stripe survives only when covered by the focus rectangle, and a high-contrast thin feature survives outside the focus rectangle through the importance-aware cleanup;
+- focus-aware segmentation: a subtle thin stripe survives only when covered by the focus rectangle, a high-contrast thin feature survives outside the focus rectangle through the importance-aware cleanup, and an auto-detected detailed skin zone preserves separate eye and mouth segments without a focus rectangle;
 - the legacy Tone bands pipeline end-to-end;
 - shared-chain vectorization, loops, holes, checkerboards, tolerance fallback, and segmentation tiling;
 - label placement and HTML structure, escaping, print dimensions, inline SVG well-formedness, determinism, locale independence, and shared preview/export layout decisions;
@@ -214,12 +216,12 @@ Tone bands at 1600 px is roughly 0.3 s. The draft/refined scheduler exists so co
 
 ## Known limits
 
-- Focus placement is manual. There is no face detector: images with small faces benefit most from a focus rectangle, and a repeated background pattern can also attract high-detail protection.
+- Focus placement is manual. The automatic portrait zone is a heuristic skin-color and detail-density detector, not a learned face detector: unusual lighting, heavy makeup, very dark or very light skin tones, or small faces may not trigger it, in which case a focus rectangle is still the reliable option. A repeated background pattern can also attract high-detail protection.
 - Focus regions and high-detail slivers may be too small for a legible number; they keep their outlines and are included in the reference page. The preview count line shows how many regions are unnumbered.
-- Luminance weighting and the focus/importance thresholds are tuned heuristics, not a learned portrait model. Results vary with lighting, skin contrast, glasses, and pose.
+- Luminance weighting, the skin-zone heuristic, local tone adaptation, and the focus/importance thresholds are tuned image-processing heuristics, not a learned portrait model. Results vary with lighting, skin contrast, glasses, and pose.
 - Adjacent objects with the same color and lighting still merge in Color shapes mode. Segmentation finds visible color/lightness boundaries; it does not understand objects semantically.
 - Greyscale cannot show hue. Differently colored regions with equal lightness share a pencil grade and are distinguished by outlines and numbers.
-- Color detail is a global palette. Very small, rare colors can fall below the area/thickness cleanup; raising **Color detail** and lowering **Min region area** usually preserves more, at the cost of more regions to shade.
+- Color detail sets the coarse palette, with a local palette inside an auto-detected detailed skin zone. Very small, rare colors can still fall below the area/thickness cleanup; raising **Color detail** and lowering **Min region area** usually preserves more, at the cost of more regions to shade.
 - Pencil grades are suggestions only; paper, pressure, and sharpening change the actual tone. Use the reference page for target values.
 - The live preview renders the printable figure and legend natively, not the full HTML page. Browser font metrics and page chrome can differ slightly; the exported HTML remains the authority for exact print layout.
 - In-flight preview jobs are superseded rather than interrupted. A refined pass at the maximum 3000 px working size can take a few seconds before the next draft appears if settings change immediately afterward.

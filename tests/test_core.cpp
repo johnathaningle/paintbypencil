@@ -192,6 +192,7 @@ private slots:
     void colorToneAssignmentUsesRegionControls();
     void focusRectPreservesSubtleDetail();
     void highDetailThinFeatureSurvivesOutsideFocus();
+    void autoSkinDetailZoneKeepsFacialFeatures();
     void toneModePipelineStillWorks();
 };
 
@@ -1007,6 +1008,65 @@ void CoreTests::focusRectPreservesSubtleDetail()
     QVERIFY(focusedBounds.height() >= 60);
     QCOMPARE(static_cast<int>(focused.layout.labels.size()) + focused.layout.omittedLabels,
              static_cast<int>(focused.document->regions.size()));
+}
+
+void CoreTests::autoSkinDetailZoneKeepsFacialFeatures()
+{
+    // A synthetic portrait: a textured skin-colored face with dark eyes and a darker mouth.
+    // Without a manual focus rectangle, the automatically detected detailed skin zone must
+    // keep the eyes and mouth as separate small segments instead of absorbing them.
+    const int width = 240;
+    const int height = 300;
+    QImage image(width, height, QImage::Format_RGB32);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            QColor color(120, 130, 140);
+            if (x >= 60 && x < 180 && y >= 70 && y < 270) {
+                const int texture = ((x / 6 + y / 6) % 2 == 0) ? 5 : -5;
+                color = QColor(214 + texture, 165 + texture, 135 + texture);
+            }
+            const auto inEllipse = [](int px, int py, int cx, int cy, int rx, int ry) {
+                const double dx = static_cast<double>(px - cx) / rx;
+                const double dy = static_cast<double>(py - cy) / ry;
+                return dx * dx + dy * dy <= 1.0;
+            };
+            if (inEllipse(x, y, 100, 145, 13, 7) || inEllipse(x, y, 160, 145, 13, 7))
+                color = QColor(35, 30, 28);
+            if (x >= 118 && x < 162 && y >= 210 && y < 218)
+                color = QColor(125, 50, 48);
+            image.setPixelColor(x, y, color);
+        }
+    }
+
+    AlgorithmSettings alg;
+    alg.segmentationMode = QStringLiteral("color");
+    alg.workingSize = 400;
+    alg.colorClusters = 12;
+    alg.colorSmoothingPx = 2.0;
+    alg.autoLevels = false;
+    alg.shadeLevels = 6;
+    alg.minRegionPercent = 0.16;
+    alg.boundaryTolerancePx = 0.5;
+    OutputSettings out;
+
+    const PreviewResult preview = generatePreview(image, alg, out);
+    QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
+    QVERIFY(preview.document != nullptr);
+
+    const int eye = regionContaining(*preview.document, 100.5, 145.5);
+    const int mouth = regionContaining(*preview.document, 140.5, 214.5);
+    const int cheek = regionContaining(*preview.document, 80.5, 180.5);
+    QVERIFY(eye >= 0);
+    QVERIFY(mouth >= 0);
+    QVERIFY(cheek >= 0);
+    QVERIFY(eye != cheek);
+    QVERIFY(mouth != cheek);
+    const PixelBounds eyeBounds = boundsOfRegion(preview.document->regions[static_cast<std::size_t>(eye)]);
+    const PixelBounds mouthBounds = boundsOfRegion(preview.document->regions[static_cast<std::size_t>(mouth)]);
+    QVERIFY2(eyeBounds.width() <= 40, qPrintable(QStringLiteral("eye width=%1").arg(eyeBounds.width())));
+    QVERIFY2(eyeBounds.height() <= 24, qPrintable(QStringLiteral("eye height=%1").arg(eyeBounds.height())));
+    QVERIFY2(mouthBounds.width() <= 60, qPrintable(QStringLiteral("mouth width=%1").arg(mouthBounds.width())));
+    QVERIFY2(mouthBounds.height() <= 18, qPrintable(QStringLiteral("mouth height=%1").arg(mouthBounds.height())));
 }
 
 void CoreTests::highDetailThinFeatureSurvivesOutsideFocus()
