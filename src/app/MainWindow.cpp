@@ -34,6 +34,8 @@
 #include <algorithm>
 #include <memory>
 
+//Chore: I really don't like where these methods are placed?
+// Do we need them or can we get rid of them entirely somehow? Can these be consolidated somewhere else?
 namespace pencil {
 namespace {
 
@@ -246,6 +248,7 @@ void MainWindow::buildMenus()
 
 void MainWindow::applyStyles()
 {
+    //Chore: Can we somehow embed this or reference it in a separate css file?
     setStyleSheet(QStringLiteral(R"(
         QMainWindow { background: #eeeeea; }
         QFrame#sidePanel { background: #fbfbf9; border: 1px solid #d7d9d5; border-radius: 12px; }

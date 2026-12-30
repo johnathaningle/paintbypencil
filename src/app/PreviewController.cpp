@@ -39,6 +39,19 @@ PreviewController::~PreviewController()
     stopAndWait();
 }
 
+/*
+Chore: I strongly dislike the following methods:
+sameAlgorithm
+sameToneShapeAlgorithm
+sameColorShapeSettings
+sameLayoutSettings
+
+They need to be separate structs with built in equality operators. 
+struct Algorithm
+struct ToneShape
+struct LayoutSettings
+or similar. Use best judgement
+*/
 bool PreviewController::sameAlgorithm(const AlgorithmSettings &a, const AlgorithmSettings &b)
 {
     return sameToneShapeAlgorithm(a, b) && a.focusX == b.focusX && a.focusY == b.focusY
@@ -306,7 +319,7 @@ void PreviewController::startJob(JobKind kind)
 
     JobRequest request;
     request.kind = kind;
-
+    //Chore: Should this be a switch statement?
     if (kind == JobKind::Export) {
         if (!m_pendingExport)
             return;
