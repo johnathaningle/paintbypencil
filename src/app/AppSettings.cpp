@@ -94,6 +94,7 @@ bool loadAppSettings(const QString &path, AppSettings &settings, QString *error)
     alg.shadeLevels = readInt(file, "shade_levels", alg.shadeLevels);
     alg.minRegionPercent = readDouble(file, "min_region_percent", alg.minRegionPercent);
     alg.boundaryTolerancePx = readDouble(file, "boundary_tolerance_px", alg.boundaryTolerancePx);
+    alg.antialiasPx = readDouble(file, "antialias_px", alg.antialiasPx);
     file.endGroup();
 
     auto &out = settings.output;
@@ -162,6 +163,7 @@ bool saveAppSettings(const QString &path, const AppSettings &settings, QString *
     file.setValue(QStringLiteral("shade_levels"), copy.algorithm.shadeLevels);
     file.setValue(QStringLiteral("min_region_percent"), copy.algorithm.minRegionPercent);
     file.setValue(QStringLiteral("boundary_tolerance_px"), copy.algorithm.boundaryTolerancePx);
+    file.setValue(QStringLiteral("antialias_px"), copy.algorithm.antialiasPx);
     file.endGroup();
 
     file.beginGroup(QStringLiteral("output"));

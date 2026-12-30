@@ -30,6 +30,22 @@ QString gradeName(int shade, int levels)
 bool pointInsideRegion(const RegionGeometry &geometry, double px, double py)
 {
     bool inside = false;
+    if (!geometry.smoothLoops.empty()) {
+        for (const auto &loop : geometry.smoothLoops) {
+            if (loop.size() < 4)
+                continue;
+            for (std::size_t i = 0; i + 1 < loop.size(); ++i) {
+                const SmoothPoint &a = loop[i];
+                const SmoothPoint &b = loop[i + 1];
+                if ((a.y > py) != (b.y > py)) {
+                    const double crossingX = a.x + (py - a.y) * (b.x - a.x) / (b.y - a.y);
+                    if (px < crossingX)
+                        inside = !inside;
+                }
+            }
+        }
+        return inside;
+    }
     for (const auto &loop : geometry.loops) {
         if (loop.size() < 4)
             continue;

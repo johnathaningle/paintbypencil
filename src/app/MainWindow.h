@@ -98,6 +98,7 @@ private:
     QSpinBox *m_shadeLevels = nullptr;
     QDoubleSpinBox *m_minRegion = nullptr;
     QDoubleSpinBox *m_boundaryTolerance = nullptr;
+    QDoubleSpinBox *m_antialias = nullptr;
     QComboBox *m_paper = nullptr;
     QComboBox *m_orientation = nullptr;
     QDoubleSpinBox *m_lineWidth = nullptr;

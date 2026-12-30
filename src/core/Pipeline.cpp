@@ -41,7 +41,7 @@ PreviewResult analyze(const QImage &source, const AlgorithmSettings &algorithm,
             result.error = QStringLiteral("No color regions could be created from this image.");
             return result;
         }
-        document = std::make_shared<VectorDocument>(vectorizeSegmentation(segmentation, alg.boundaryTolerancePx));
+        document = std::make_shared<VectorDocument>(vectorizeSegmentation(segmentation, alg.boundaryTolerancePx, alg.antialiasPx));
         if (document->regions.empty()) {
             result.error = QStringLiteral("No vector regions could be created from this image.");
             return result;
@@ -59,7 +59,7 @@ PreviewResult analyze(const QImage &source, const AlgorithmSettings &algorithm,
             result.error = QStringLiteral("No regions could be created from this image.");
             return result;
         }
-        document = std::make_shared<VectorDocument>(vectorizeSegmentation(segmentation, alg.boundaryTolerancePx));
+        document = std::make_shared<VectorDocument>(vectorizeSegmentation(segmentation, alg.boundaryTolerancePx, alg.antialiasPx));
         if (document->regions.empty()) {
             result.error = QStringLiteral("No vector regions could be created from this image.");
             return result;

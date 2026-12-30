@@ -26,6 +26,7 @@ struct AlgorithmSettings {
     int shadeLevels = 6;                 // 3..12
     double minRegionPercent = 0.16;      // % of working image area
     double boundaryTolerancePx = 0.7;    // RDP tolerance, working px
+    double antialiasPx = 1.0;            // boundary anti-aliasing smoothing, working px; 0 disables
 };
 
 struct OutputSettings {
@@ -74,8 +75,18 @@ struct LatticePoint {
     bool operator==(const LatticePoint &) const = default;
 };
 
+// Subpixel point used for anti-aliased segment outlines. Shared chains and region loops use
+// the same smoothed curve so adjacent regions still meet exactly.
+struct SmoothPoint {
+    double x = 0.0;
+    double y = 0.0;
+
+    bool operator==(const SmoothPoint &) const = default;
+};
+
 struct BoundaryChain {
     std::vector<LatticePoint> points;    // shared between two regions, or against the outside
+    std::vector<SmoothPoint> smoothPoints; // anti-aliased render path; empty when disabled
 };
 
 struct RegionGeometry {
@@ -84,6 +95,7 @@ struct RegionGeometry {
     double meanTone = 0.0;
     double detail = 0.0;                 // automatic detail importance in [0, 1]
     std::vector<std::vector<LatticePoint>> loops; // closed: first == last
+    std::vector<std::vector<SmoothPoint>> smoothLoops; // anti-aliased render paths; empty when disabled
 };
 
 struct LabelAnchor {
@@ -97,6 +109,7 @@ struct VectorDocument {
     int height = 0;
     int shadeLevels = 0;
     double usedTolerancePx = 0.0;
+    double antialiasPx = 0.0;
     std::vector<BoundaryChain> chains;
     std::vector<RegionGeometry> regions;
     std::vector<LabelAnchor> labels;     // parallel to regions

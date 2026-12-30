@@ -176,6 +176,7 @@ private slots:
     void hugeThresholdCollapsesWithoutLooping();
     void segmentationInvariantsOnRandomImage();
     void vectorizesTwoStripesWithSharedChains();
+    void antialiasSmoothsStaircaseSegmentEdges();
     void vectorizesSingleRegionAndPlacesLabel();
     void vectorizesRegionWithHole();
     void vectorizesCheckerboardWithoutLosingRegions();
@@ -437,6 +438,79 @@ void CoreTests::vectorizesTwoStripesWithSharedChains()
     QVERIFY(doc.labels[1].radius > 0.0);
     QVERIFY(doc.labels[0].x < 10.0);
     QVERIFY(doc.labels[1].x > 10.0);
+}
+
+void CoreTests::antialiasSmoothsStaircaseSegmentEdges()
+{
+    // A diagonal staircase boundary is the classic aliased edge in a low-resolution photo.
+    const int width = 40;
+    const int height = 40;
+    std::vector<int> regionAt(static_cast<std::size_t>(width * height), 0);
+    int area1 = 0;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            if (x < y) {
+                regionAt[static_cast<std::size_t>(y * width + x)] = 1;
+                ++area1;
+            }
+        }
+    }
+    Segmentation seg;
+    seg.width = width;
+    seg.height = height;
+    seg.shadeLevels = 3;
+    seg.regionAt = regionAt;
+    seg.regions.resize(2);
+    seg.regions[0].area = width * height - area1;
+    seg.regions[0].shade = 0;
+    seg.regions[1].area = area1;
+    seg.regions[1].shade = 1;
+
+    const VectorDocument raw = vectorizeSegmentation(seg, 0.7, 0.0);
+    const VectorDocument smooth = vectorizeSegmentation(seg, 0.7, 1.0);
+    QCOMPARE(raw.antialiasPx, 0.0);
+    QVERIFY(std::abs(smooth.antialiasPx - 1.0) < 1e-9);
+    QCOMPARE(raw.chains.size(), smooth.chains.size());
+    QVERIFY(!smooth.chains.empty());
+
+    std::size_t rawPoints = 0;
+    std::size_t smoothPoints = 0;
+    bool hasFractionalPoint = false;
+    for (std::size_t i = 0; i < smooth.chains.size(); ++i) {
+        QVERIFY(raw.chains[i].smoothPoints.empty());
+        const BoundaryChain &chain = smooth.chains[i];
+        QVERIFY(chain.smoothPoints.size() >= 2);
+        rawPoints += raw.chains[i].points.size();
+        smoothPoints += chain.smoothPoints.size();
+        // Endpoints stay pinned so shared junction topology is preserved.
+        QVERIFY(std::abs(chain.smoothPoints.front().x - chain.points.front().x) < 1e-9);
+        QVERIFY(std::abs(chain.smoothPoints.front().y - chain.points.front().y) < 1e-9);
+        QVERIFY(std::abs(chain.smoothPoints.back().x - chain.points.back().x) < 1e-9);
+        QVERIFY(std::abs(chain.smoothPoints.back().y - chain.points.back().y) < 1e-9);
+        for (const SmoothPoint &p : chain.smoothPoints) {
+            if (std::abs(p.x - std::round(p.x)) > 0.01 || std::abs(p.y - std::round(p.y)) > 0.01)
+                hasFractionalPoint = true;
+        }
+    }
+    QVERIFY2(smoothPoints < rawPoints, "Anti-aliasing should collapse the staircase into fewer smooth points");
+    QVERIFY(hasFractionalPoint);
+
+    for (std::size_t r = 0; r < smooth.regions.size(); ++r) {
+        QCOMPARE(smooth.regions[r].smoothLoops.size(), smooth.regions[r].loops.size());
+        QVERIFY(!smooth.regions[r].smoothLoops.empty());
+        for (const auto &loop : smooth.regions[r].smoothLoops) {
+            QVERIFY(loop.size() >= 4);
+            QVERIFY(loop.front() == loop.back());
+        }
+    }
+
+    OutputSettings out;
+    const SheetLayout layout = layoutSheet(smooth, out);
+    HtmlOptions options;
+    options.includeReference = true;
+    const QByteArray html = renderWorksheetHtml(smooth, layout, options);
+    QVERIFY(html.contains("shape-rendering=\"geometricPrecision\""));
+    QVERIFY(html.contains("39.53")); // subpixel smoothed corner coordinate
 }
 
 void CoreTests::vectorizesSingleRegionAndPlacesLabel()

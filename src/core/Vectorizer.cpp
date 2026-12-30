@@ -406,6 +406,141 @@ std::vector<LatticePoint> simplifyChain(const std::vector<LatticePoint> &points,
     return simplifyOpen(points, tolerance);
 }
 
+double smoothPointSegmentDistanceSquared(const SmoothPoint &p, const SmoothPoint &a, const SmoothPoint &b)
+{
+    const double vx = b.x - a.x;
+    const double vy = b.y - a.y;
+    const double wx = p.x - a.x;
+    const double wy = p.y - a.y;
+    const double lengthSquared = vx * vx + vy * vy;
+    double t = 0.0;
+    if (lengthSquared > 0.0)
+        t = std::clamp((wx * vx + wy * vy) / lengthSquared, 0.0, 1.0);
+    const double dx = wx - t * vx;
+    const double dy = wy - t * vy;
+    return dx * dx + dy * dy;
+}
+
+std::vector<SmoothPoint> simplifyOpenSmooth(const std::vector<SmoothPoint> &points, double tolerance)
+{
+    const std::size_t count = points.size();
+    if (count <= 2)
+        return points;
+    std::vector<uint8_t> keep(count, 0);
+    keep.front() = 1;
+    keep.back() = 1;
+    const double toleranceSquared = tolerance * tolerance;
+    std::vector<std::pair<std::size_t, std::size_t>> stack;
+    stack.emplace_back(0, count - 1);
+    while (!stack.empty()) {
+        const auto [begin, end] = stack.back();
+        stack.pop_back();
+        if (end <= begin + 1)
+            continue;
+        double farthest = -1.0;
+        std::size_t farthestIndex = begin;
+        for (std::size_t i = begin + 1; i < end; ++i) {
+            const double distance = smoothPointSegmentDistanceSquared(points[i], points[begin], points[end]);
+            if (distance > farthest) {
+                farthest = distance;
+                farthestIndex = i;
+            }
+        }
+        if (farthest > toleranceSquared) {
+            keep[farthestIndex] = 1;
+            stack.emplace_back(begin, farthestIndex);
+            stack.emplace_back(farthestIndex, end);
+        }
+    }
+    std::vector<SmoothPoint> result;
+    result.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        if (keep[i])
+            result.push_back(points[i]);
+    }
+    return result;
+}
+
+std::vector<SmoothPoint> simplifyClosedSmooth(const std::vector<SmoothPoint> &points, double tolerance)
+{
+    const std::size_t count = points.size();
+    if (count <= 4)
+        return points;
+    std::size_t farthestIndex = 1;
+    double farthest = -1.0;
+    for (std::size_t i = 1; i + 1 < count; ++i) {
+        const double dx = points[i].x - points.front().x;
+        const double dy = points[i].y - points.front().y;
+        const double distance = dx * dx + dy * dy;
+        if (distance > farthest) {
+            farthest = distance;
+            farthestIndex = i;
+        }
+    }
+    std::vector<SmoothPoint> first(points.begin(), points.begin() + static_cast<std::ptrdiff_t>(farthestIndex) + 1);
+    std::vector<SmoothPoint> second(points.begin() + static_cast<std::ptrdiff_t>(farthestIndex), points.end());
+    std::vector<SmoothPoint> a = simplifyOpenSmooth(first, tolerance);
+    std::vector<SmoothPoint> b = simplifyOpenSmooth(second, tolerance);
+    std::vector<SmoothPoint> result = std::move(a);
+    result.insert(result.end(), b.begin() + 1, b.end());
+    if (result.size() < 4 || !(result.front() == result.back()))
+        return points;
+    return result;
+}
+
+std::vector<SmoothPoint> simplifyChainSmooth(const std::vector<SmoothPoint> &points, double tolerance)
+{
+    if (points.size() <= 2)
+        return points;
+    if (points.front() == points.back())
+        return simplifyClosedSmooth(points, tolerance);
+    return simplifyOpenSmooth(points, tolerance);
+}
+
+// Anti-alias a dense lattice boundary with a few passes of endpoint-preserving binomial
+// smoothing, then simplify the smooth curve. Shared chains use the same result for both
+// neighbours, so region loops continue to meet exactly while stair-steps and pixel noise
+// turn into subpixel curves. Keeping endpoints fixed preserves junction topology.
+std::vector<SmoothPoint> smoothLatticeChain(const std::vector<LatticePoint> &points, double antialiasPx,
+                                            double tolerance)
+{
+    if (points.size() < 3 || antialiasPx <= 0.0) {
+        std::vector<SmoothPoint> direct;
+        direct.reserve(points.size());
+        for (const LatticePoint &p : points)
+            direct.push_back(SmoothPoint{static_cast<double>(p.x), static_cast<double>(p.y)});
+        return direct;
+    }
+    const bool closed = points.front() == points.back();
+    std::vector<SmoothPoint> current(points.size());
+    for (std::size_t i = 0; i < points.size(); ++i)
+        current[i] = SmoothPoint{static_cast<double>(points[i].x), static_cast<double>(points[i].y)};
+    std::vector<SmoothPoint> next(points.size());
+    const int iterations = std::clamp(static_cast<int>(std::lround(antialiasPx * 3.0)), 1, 8);
+    for (int iteration = 0; iteration < iterations; ++iteration) {
+        if (closed) {
+            const std::size_t unique = points.size() - 1;
+            for (std::size_t i = 0; i < unique; ++i) {
+                const SmoothPoint &prev = current[(i + unique - 1) % unique];
+                const SmoothPoint &self = current[i];
+                const SmoothPoint &nxt = current[(i + 1) % unique];
+                next[i].x = 0.25 * prev.x + 0.5 * self.x + 0.25 * nxt.x;
+                next[i].y = 0.25 * prev.y + 0.5 * self.y + 0.25 * nxt.y;
+            }
+            next[unique] = next[0];
+        } else {
+            next.front() = current.front();
+            next.back() = current.back();
+            for (std::size_t i = 1; i + 1 < points.size(); ++i) {
+                next[i].x = 0.25 * current[i - 1].x + 0.5 * current[i].x + 0.25 * current[i + 1].x;
+                next[i].y = 0.25 * current[i - 1].y + 0.5 * current[i].y + 0.25 * current[i + 1].y;
+            }
+        }
+        current.swap(next);
+    }
+    return simplifyChainSmooth(current, tolerance);
+}
+
 struct Segment {
     LatticePoint a;
     LatticePoint b;
@@ -562,7 +697,8 @@ bool validateTopology(const std::vector<BoundaryChain> &chains, const BoundaryCo
 
 } // namespace
 
-VectorDocument vectorizeSegmentation(const Segmentation &segmentation, double tolerancePx)
+VectorDocument vectorizeSegmentation(const Segmentation &segmentation, double tolerancePx,
+                                     double antialiasPx)
 {
     VectorDocument doc;
     if (segmentation.width <= 0 || segmentation.height <= 0 || segmentation.regions.empty())
@@ -644,8 +780,22 @@ VectorDocument vectorizeSegmentation(const Segmentation &segmentation, double to
     if (!accepted)
         usedTolerance = 0.0;
 
+    const double requestedAntialias = std::max(0.0, antialiasPx);
+    const bool smoothEnabled = requestedAntialias > 0.0;
+    std::vector<std::vector<SmoothPoint>> smoothChains;
+    if (smoothEnabled) {
+        smoothChains.resize(rawChains.size());
+        for (std::size_t i = 0; i < rawChains.size(); ++i)
+            smoothChains[i] = smoothLatticeChain(rawChains[i].points, requestedAntialias, usedTolerance);
+    }
+
     doc.chains = finalChains;
     doc.usedTolerancePx = usedTolerance;
+    doc.antialiasPx = smoothEnabled ? requestedAntialias : 0.0;
+    if (smoothEnabled) {
+        for (std::size_t i = 0; i < doc.chains.size() && i < smoothChains.size(); ++i)
+            doc.chains[i].smoothPoints = smoothChains[i];
+    }
 
     const auto &edges = context.edges();
     const auto &chainId = context.chainId();
@@ -666,6 +816,7 @@ VectorDocument vectorizeSegmentation(const Segmentation &segmentation, double to
             continue;
 
         std::vector<LatticePoint> loop;
+        std::vector<SmoothPoint> smoothLoop;
         std::size_t position = 0;
         bool valid = true;
         while (position < cycle.size()) {
@@ -689,8 +840,17 @@ VectorDocument vectorizeSegmentation(const Segmentation &segmentation, double to
                 const std::size_t offset = loop.empty() ? 0 : 1;
                 loop.insert(loop.end(), chainPoints.begin() + static_cast<std::ptrdiff_t>(offset),
                             chainPoints.end());
+                if (smoothEnabled) {
+                    const std::vector<SmoothPoint> &curve = smoothChains[static_cast<std::size_t>(cid)];
+                    const std::size_t smoothOffset = smoothLoop.empty() ? 0 : 1;
+                    if (curve.size() <= smoothOffset) {
+                        valid = false;
+                        break;
+                    }
+                    smoothLoop.insert(smoothLoop.end(), curve.begin() + static_cast<std::ptrdiff_t>(smoothOffset),
+                                      curve.end());
+                }
             } else {
-                const std::vector<LatticePoint> &chainPoints = finalChains[static_cast<std::size_t>(cid)].points;
                 if (chainPoints.empty()) {
                     valid = false;
                     break;
@@ -706,11 +866,25 @@ VectorDocument vectorizeSegmentation(const Segmentation &segmentation, double to
                 const std::size_t firstIndex = chainPoints.size() - 1 - skip;
                 for (std::size_t i = firstIndex + 1; i > 0; --i)
                     loop.push_back(chainPoints[i - 1]);
+                if (smoothEnabled) {
+                    const std::vector<SmoothPoint> &curve = smoothChains[static_cast<std::size_t>(cid)];
+                    const std::size_t smoothSkip = smoothLoop.empty() ? 0 : 1;
+                    if (curve.size() <= smoothSkip) {
+                        valid = false;
+                        break;
+                    }
+                    const std::size_t smoothFirst = curve.size() - 1 - smoothSkip;
+                    for (std::size_t i = smoothFirst + 1; i > 0; --i)
+                        smoothLoop.push_back(curve[i - 1]);
+                }
             }
             position += static_cast<std::size_t>(length);
         }
-        if (valid && loop.size() >= 4 && loop.front() == loop.back())
+        if (valid && loop.size() >= 4 && loop.front() == loop.back()) {
             doc.regions[static_cast<std::size_t>(region)].loops.push_back(std::move(loop));
+            if (smoothEnabled && smoothLoop.size() >= 4 && smoothLoop.front() == smoothLoop.back())
+                doc.regions[static_cast<std::size_t>(region)].smoothLoops.push_back(std::move(smoothLoop));
+        }
     }
 
     doc.labels = placeLabels(segmentation, doc);

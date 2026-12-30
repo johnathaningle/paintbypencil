@@ -546,13 +546,24 @@ void PreviewCanvas::paintSheet(QPainter &painter, const QRectF &panel) const
             for (const RegionGeometry &region : doc.regions) {
                 QPainterPath regionPath;
                 regionPath.setFillRule(Qt::OddEvenFill);
-                for (const auto &loop : region.loops) {
-                    if (loop.size() < 4)
-                        continue;
-                    regionPath.moveTo(loop[0].x, loop[0].y);
-                    for (std::size_t i = 1; i + 1 < loop.size(); ++i)
-                        regionPath.lineTo(loop[i].x, loop[i].y);
-                    regionPath.closeSubpath();
+                if (!region.smoothLoops.empty()) {
+                    for (const auto &loop : region.smoothLoops) {
+                        if (loop.size() < 4)
+                            continue;
+                        regionPath.moveTo(loop[0].x, loop[0].y);
+                        for (std::size_t i = 1; i + 1 < loop.size(); ++i)
+                            regionPath.lineTo(loop[i].x, loop[i].y);
+                        regionPath.closeSubpath();
+                    }
+                } else {
+                    for (const auto &loop : region.loops) {
+                        if (loop.size() < 4)
+                            continue;
+                        regionPath.moveTo(loop[0].x, loop[0].y);
+                        for (std::size_t i = 1; i + 1 < loop.size(); ++i)
+                            regionPath.lineTo(loop[i].x, loop[i].y);
+                        regionPath.closeSubpath();
+                    }
                 }
                 if (!regionPath.isEmpty()) {
                     const int gray = shadeGray(region.shade, doc.shadeLevels);
@@ -568,12 +579,18 @@ void PreviewCanvas::paintSheet(QPainter &painter, const QRectF &panel) const
         const QPen chainPen(strokeColor, strokeWidthPx, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         painter.setBrush(Qt::NoBrush);
         for (const BoundaryChain &chain : doc.chains) {
-            if (chain.points.size() < 2)
-                continue;
             QPainterPath chainPath;
-            chainPath.moveTo(chain.points[0].x, chain.points[0].y);
-            for (std::size_t i = 1; i < chain.points.size(); ++i)
-                chainPath.lineTo(chain.points[i].x, chain.points[i].y);
+            if (!chain.smoothPoints.empty()) {
+                chainPath.moveTo(chain.smoothPoints[0].x, chain.smoothPoints[0].y);
+                for (std::size_t i = 1; i < chain.smoothPoints.size(); ++i)
+                    chainPath.lineTo(chain.smoothPoints[i].x, chain.smoothPoints[i].y);
+            } else {
+                if (chain.points.size() < 2)
+                    continue;
+                chainPath.moveTo(chain.points[0].x, chain.points[0].y);
+                for (std::size_t i = 1; i < chain.points.size(); ++i)
+                    chainPath.lineTo(chain.points[i].x, chain.points[i].y);
+            }
             painter.strokePath(chainPath, chainPen);
         }
 

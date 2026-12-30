@@ -363,6 +363,17 @@ void PreviewControllerTests::colorShapeChangeReanalyzes()
                                  && recorder.updates.size() > beforeCount && !controller.isPreviewBusy(),
                              8000);
     QVERIFY(lastScene(recorder)->layout.legend.size() > 0);
+
+    // Edge antialiasing changes the vector geometry, so it must schedule a fresh analysis.
+    const std::size_t beforeAntialias = recorder.updates.size();
+    alg.antialiasPx = 0.0;
+    controller.setSettings(alg, OutputSettings{});
+    QCOMPARE(recorder.updates.size(), beforeAntialias);
+    QVERIFY(controller.isPreviewBusy());
+    QTRY_VERIFY_WITH_TIMEOUT(!recorder.updates.empty() && recorder.updates.back().refined
+                                 && recorder.updates.size() > beforeAntialias && !controller.isPreviewBusy(),
+                             8000);
+    QCOMPARE(lastScene(recorder)->document->antialiasPx, 0.0);
 }
 
 void PreviewControllerTests::focusChangeReanalyzesColorShapes()

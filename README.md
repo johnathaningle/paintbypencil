@@ -70,6 +70,7 @@ All controls map directly to keys in the INI file.
 | Shade levels | `shade_levels` | 6 | 3–12; code 1 is bare paper; in Color shapes mode this reassigns tones without re-segmenting |
 | Min region area | `min_region_percent` | 0.16% | 0–5% of page area; small regions merge into the closest-tone (Tone bands) or closest-color (Color shapes) neighbour |
 | Boundary smoothing | `boundary_tolerance_px` | 0.7 px | 0–3 px; automatically reduced if topology validation fails |
+| Edge antialiasing | `antialias_px` | 1.0 px | 0–2 px subpixel boundary smoothing for low-quality/noisy photos; 0 keeps pixel-step geometry |
 | Paper | `paper` | `a4` | `a4` or `letter` |
 | Orientation | `orientation` | `auto` | `auto`, `portrait`, or `landscape` |
 | Outline width | `line_width_mm` | 0.25 mm | 0.1–1.0 mm printed line width |
@@ -108,6 +109,7 @@ gamma=1
 shade_levels=6
 min_region_percent=0.16
 boundary_tolerance_px=0.7
+antialias_px=1
 
 [output]
 paper=a4
@@ -135,7 +137,7 @@ Missing or malformed values fall back to defaults, out-of-range values are clamp
 4. **Luminance-weighted color groups.** Deterministic k-means clustering in Lab with `color_clusters` groups uses lightness at a higher weight than chroma, so groups follow facial planes and shading more than small skin-temperature shifts. Sampling is weighted toward detailed areas so the palette is not consumed by large flat background regions. When a focus rectangle is active, 55% of the sampling budget comes from inside it, steering more color groups toward the rectangle.
 5. **Automatic portrait zone.** With no focus rectangle, the largest connected skin-colored area with real internal edge detail is detected and its enclosed holes (eyes, mouth, nostrils) are filled. Pixels in that zone are assigned to a local palette of roughly half `color_clusters` groups instead of the global palette, giving faces their own color groups for skin planes, eyes, and lips without starving the background.
 6. **Regions and cleanup.** Same-group pixels form 4-connected regions. Small regions are merged into the adjacent region with the closest mean Lab color (ties broken by longest shared border). Regions with at least 15% of their pixels inside the focus rectangle, or with high automatic detail importance, use much smaller area and thickness thresholds; low-detail slivers are cleaned more aggressively. A drawability pass repeats until only non-protected slivers are merged. Crucially, adjacent regions are **not** merged just because they receive the same pencil shade.
-7. **Vector geometry.** Shared boundaries are traced once as a planar network of half-edges. Chains between junctions are simplified with Ramer–Douglas–Peucker and validated for crossings, overlaps, and non-junction touches; if invalid, the tolerance is halved and retried. Region loops (including holes) are assembled from the shared chains.
+7. **Vector geometry and edge antialiasing.** Shared boundaries are traced once as a planar network of half-edges. Chains between junctions are simplified with Ramer–Douglas–Peucker and validated for crossings, overlaps, and non-junction touches; if invalid, the tolerance is halved and retried. Region loops (including holes) are assembled from the shared chains. When **Edge antialiasing** is above zero, each dense raw chain gets endpoint-preserving binomial smoothing followed by subpixel simplification, and region loops are assembled from the same smoothed shared chains. This turns stair-stepped or noise-jagged boundaries from low-quality photos into smooth fractional-coordinate paths while keeping junctions pinned and neighbouring regions exactly shared. The preview and exported SVG draw these smoothed loops/chains with geometric-precision antialiasing.
 8. **Pencil tones.** Each final region keeps its mean lightness. Before quantization, region tones are locally contrast-adjusted over the region-adjacency graph: detailed regions have their local spread expanded so subtle facial planes map to distinct pencil shades instead of collapsing into one flat tone. Auto-levels (area-weighted over regions), contrast clip, and gamma then map those means to the selected number of pencil shades. Light tones receive low shade codes (1 = bare paper, then light grades); dark tones receive high codes (dark pencils). The raw mean lightness is retained, so changing tone settings can reuse the cached geometry.
 
 ### Tone bands (legacy)
@@ -179,10 +181,10 @@ The test suite covers:
 - color tone assignment with auto-levels, gamma, and shade levels, verifying that dark regions receive darker pencil codes and that raw lightness is retained for fast retoning;
 - focus-aware segmentation: a subtle thin stripe survives only when covered by the focus rectangle, a high-contrast thin feature survives outside the focus rectangle through the importance-aware cleanup, and an auto-detected detailed skin zone preserves separate eye and mouth segments without a focus rectangle;
 - the legacy Tone bands pipeline end-to-end;
-- shared-chain vectorization, loops, holes, checkerboards, tolerance fallback, and segmentation tiling;
+- shared-chain vectorization, loops, holes, checkerboards, tolerance fallback, segmentation tiling, and subpixel anti-aliased boundary loops for staircase edges;
 - label placement and HTML structure, escaping, print dimensions, inline SVG well-formedness, determinism, locale independence, and shared preview/export layout decisions;
 - INI round-trips, invalid-value handling, non-finite inputs, preservation of unknown keys, segmentation-mode validation, and preview-mode persistence;
-- live-preview scheduling: draft/refined sequencing, small-source shortcuts, rapid-change coalescing, stale-result rejection, cached layout-only updates, color tone-only retoning without resegmenting, shape changes that do reanalyze, focus changes that reanalyze, working-size growth reusing a draft then refining, Tone bands reanalysis, export priority and preview resumption, and source switching/cleanup;
+- live-preview scheduling: draft/refined sequencing, small-source shortcuts, rapid-change coalescing, stale-result rejection, cached layout-only updates, color tone-only retoning without resegmenting, shape changes that do reanalyze (including edge antialiasing), focus changes that reanalyze, working-size growth reusing a draft then refining, Tone bands reanalysis, export priority and preview resumption, and source switching/cleanup;
 - drag-and-drop acceptance/rejection, preview mode switching, status text, offscreen rendering of all three preview modes, and the focus tool (drag emits a normalized rectangle, Clear emits focusCleared, overlay renders, and the tool disables outside Color shapes mode).
 
 Generated HTML was printed to PDF with Chromium at A4 and Letter, portrait and landscape. The live preview was checked in the running app under Xvfb, including Color shapes on Reference and Worksheet views, dragging and clearing a focus rectangle over a portrait, instant retoning after changing shade levels, color-detail updates with draft/refined status, switching to Tone bands, export, and preview-mode persistence.

@@ -52,7 +52,7 @@ bool PreviewController::sameToneShapeAlgorithm(const AlgorithmSettings &a, const
            && a.blurSigma == b.blurSigma && a.autoLevels == b.autoLevels
            && a.contrastClipPercent == b.contrastClipPercent && a.gamma == b.gamma
            && a.shadeLevels == b.shadeLevels && a.minRegionPercent == b.minRegionPercent
-           && a.boundaryTolerancePx == b.boundaryTolerancePx;
+           && a.boundaryTolerancePx == b.boundaryTolerancePx && a.antialiasPx == b.antialiasPx;
 }
 
 bool PreviewController::sameToneSettings(const AlgorithmSettings &a, const AlgorithmSettings &b)
@@ -65,8 +65,8 @@ bool PreviewController::sameColorShapeSettings(const AlgorithmSettings &a, const
 {
     return a.colorClusters == b.colorClusters && a.colorSmoothingPx == b.colorSmoothingPx
            && a.minRegionPercent == b.minRegionPercent && a.boundaryTolerancePx == b.boundaryTolerancePx
-           && a.focusX == b.focusX && a.focusY == b.focusY && a.focusWidth == b.focusWidth
-           && a.focusHeight == b.focusHeight;
+           && a.antialiasPx == b.antialiasPx && a.focusX == b.focusX && a.focusY == b.focusY
+           && a.focusWidth == b.focusWidth && a.focusHeight == b.focusHeight;
 }
 
 bool PreviewController::sameLayoutSettings(const OutputSettings &a, const OutputSettings &b)

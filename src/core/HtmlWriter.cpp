@@ -34,6 +34,63 @@ void appendInt(std::string &out, int value)
     out.append(buffer, result.ptr);
 }
 
+void appendSmoothCoord(std::string &out, double value)
+{
+    if (!std::isfinite(value))
+        value = 0.0;
+    double rounded = std::round(value * 100.0) / 100.0;
+    if (std::abs(rounded) < 0.005)
+        rounded = 0.0;
+    char buffer[64];
+    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), rounded, std::chars_format::fixed, 2);
+    std::size_t length = static_cast<std::size_t>(result.ptr - buffer);
+    while (length > 1 && buffer[length - 1] == '0')
+        --length;
+    if (length > 1 && buffer[length - 1] == '.')
+        --length;
+    out.append(buffer, length);
+}
+
+void appendSmoothLoopPath(std::string &path, const std::vector<SmoothPoint> &loop)
+{
+    if (loop.size() < 4)
+        return;
+    std::size_t count = loop.size();
+    if (loop.front() == loop.back())
+        --count;
+    if (count < 3)
+        return;
+    path += 'M';
+    appendSmoothCoord(path, loop[0].x);
+    path += ' ';
+    appendSmoothCoord(path, loop[0].y);
+    for (std::size_t i = 1; i < count; ++i) {
+        path += 'L';
+        appendSmoothCoord(path, loop[i].x);
+        path += ' ';
+        appendSmoothCoord(path, loop[i].y);
+    }
+    path += 'Z';
+}
+
+void appendSmoothChainPath(std::string &path, const std::vector<SmoothPoint> &points)
+{
+    if (points.size() < 2)
+        return;
+    path += 'M';
+    appendSmoothCoord(path, points[0].x);
+    path += ' ';
+    appendSmoothCoord(path, points[0].y);
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        path += 'L';
+        appendSmoothCoord(path, points[i].x);
+        path += ' ';
+        appendSmoothCoord(path, points[i].y);
+    }
+    if (points.front() == points.back())
+        path += 'Z';
+}
+
 std::string htmlColor(int value)
 {
     static constexpr char digits[] = "0123456789abcdef";
@@ -116,7 +173,7 @@ std::string buildWorksheetSvg(const VectorDocument &doc, const SheetLayout &layo
     svg += fixed(layout.worksheetWidthMm, 2);
     svg += "mm\" height=\"";
     svg += fixed(layout.worksheetHeightMm, 2);
-    svg += "mm\" role=\"img\" aria-label=\"Numbered shading worksheet\">\n";
+    svg += "mm\" role=\"img\" aria-label=\"Numbered shading worksheet\" shape-rendering=\"geometricPrecision\">\n";
     svg += "<rect x=\"0\" y=\"0\" width=\"";
     appendInt(svg, doc.width);
     svg += "\" height=\"";
@@ -131,7 +188,10 @@ std::string buildWorksheetSvg(const VectorDocument &doc, const SheetLayout &layo
         if (chain.points.size() < 2)
             continue;
         svg += "<path d=\"";
-        appendChainPath(svg, chain.points);
+        if (!chain.smoothPoints.empty())
+            appendSmoothChainPath(svg, chain.smoothPoints);
+        else
+            appendChainPath(svg, chain.points);
         svg += "\"/>\n";
     }
     svg += "</g>\n";
@@ -163,7 +223,7 @@ std::string buildReferenceSvg(const VectorDocument &doc, const SheetLayout &layo
     svg += fixed(layout.referenceWidthMm, 2);
     svg += "mm\" height=\"";
     svg += fixed(layout.referenceHeightMm, 2);
-    svg += "mm\" role=\"img\" aria-label=\"Greyscale tone reference\">\n";
+    svg += "mm\" role=\"img\" aria-label=\"Greyscale tone reference\" shape-rendering=\"geometricPrecision\">\n";
     svg += "<rect x=\"0\" y=\"0\" width=\"";
     appendInt(svg, doc.width);
     svg += "\" height=\"";
@@ -172,8 +232,13 @@ std::string buildReferenceSvg(const VectorDocument &doc, const SheetLayout &layo
 
     for (const RegionGeometry &region : doc.regions) {
         std::string path;
-        for (const auto &loop : region.loops)
-            appendLoopPath(path, loop);
+        if (!region.smoothLoops.empty()) {
+            for (const auto &loop : region.smoothLoops)
+                appendSmoothLoopPath(path, loop);
+        } else {
+            for (const auto &loop : region.loops)
+                appendLoopPath(path, loop);
+        }
         if (path.empty())
             continue;
         svg += "<path fill=\"";
@@ -191,7 +256,10 @@ std::string buildReferenceSvg(const VectorDocument &doc, const SheetLayout &layo
         if (chain.points.size() < 2)
             continue;
         svg += "<path d=\"";
-        appendChainPath(svg, chain.points);
+        if (!chain.smoothPoints.empty())
+            appendSmoothChainPath(svg, chain.smoothPoints);
+        else
+            appendChainPath(svg, chain.points);
         svg += "\"/>\n";
     }
     svg += "</g>\n</svg>\n";

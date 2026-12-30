@@ -59,7 +59,7 @@ QString settingsDetails(const AlgorithmSettings &alg, const OutputSettings &out)
                                     .arg(alg.colorSmoothingPx, 0, 'f', 1)
                               : QObject::tr("tone bands, blur %1 px").arg(alg.blurSigma, 0, 'f', 1);
     return QObject::tr("%1 px detail \u00b7 %2 \u00b7 %3 shades \u00b7 gamma %4 \u00b7 %5 \u00b7 "
-                       "min region %6% \u00b7 boundary %7 px \u00b7 %8 %9")
+                       "min region %6% \u00b7 boundary %7 px \u00b7 antialias %8 px \u00b7 %9 %10")
         .arg(alg.workingSize)
         .arg(shape)
         .arg(alg.shadeLevels)
@@ -67,6 +67,7 @@ QString settingsDetails(const AlgorithmSettings &alg, const OutputSettings &out)
         .arg(clip)
         .arg(alg.minRegionPercent, 0, 'f', 2)
         .arg(alg.boundaryTolerancePx, 0, 'f', 1)
+        .arg(alg.antialiasPx, 0, 'f', 1)
         .arg(paper, out.orientation);
 }
 
@@ -205,6 +206,7 @@ void MainWindow::buildUi()
     m_shadeLevels = ui.shadeLevels;
     m_minRegion = ui.minRegion;
     m_boundaryTolerance = ui.boundaryTolerance;
+    m_antialias = ui.antialias;
     m_paper = ui.paper;
     m_orientation = ui.orientation;
     m_lineWidth = ui.lineWidth;
@@ -287,6 +289,7 @@ void MainWindow::applySettingsToControls()
     m_shadeLevels->setValue(m_settings.algorithm.shadeLevels);
     m_minRegion->setValue(m_settings.algorithm.minRegionPercent);
     m_boundaryTolerance->setValue(m_settings.algorithm.boundaryTolerancePx);
+    m_antialias->setValue(m_settings.algorithm.antialiasPx);
     m_contrastClip->setEnabled(m_settings.algorithm.autoLevels);
 
     const int paperIndex = m_paper->findData(m_settings.output.paper);
@@ -350,6 +353,8 @@ void MainWindow::connectControls()
             [onChanged](double) { onChanged(); });
     connect(m_boundaryTolerance, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
             [onChanged](double) { onChanged(); });
+    connect(m_antialias, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
+            [onChanged](double) { onChanged(); });
     connect(m_paper, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [onChanged](int) { onChanged(); });
     connect(m_orientation, qOverload<int>(&QComboBox::currentIndexChanged), this,
@@ -377,6 +382,7 @@ void MainWindow::syncSettingsFromControls()
     m_settings.algorithm.shadeLevels = m_shadeLevels->value();
     m_settings.algorithm.minRegionPercent = m_minRegion->value();
     m_settings.algorithm.boundaryTolerancePx = m_boundaryTolerance->value();
+    m_settings.algorithm.antialiasPx = m_antialias->value();
 
     m_settings.output.paper = m_paper->currentData().toString();
     m_settings.output.orientation = m_orientation->currentData().toString();

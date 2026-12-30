@@ -22,6 +22,8 @@ constexpr double kMinRegionPercent = 0.0;
 constexpr double kMaxRegionPercent = 5.0;
 constexpr double kMinBoundaryTolerancePx = 0.0;
 constexpr double kMaxBoundaryTolerancePx = 3.0;
+constexpr double kMinAntialiasPx = 0.0;
+constexpr double kMaxAntialiasPx = 2.0;
 constexpr double kMinLineWidthMm = 0.1;
 constexpr double kMaxLineWidthMm = 1.0;
 

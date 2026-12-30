@@ -40,6 +40,7 @@ void SettingsTests::missingFileGivesDefaults()
     QCOMPARE(settings.algorithm.workingSize, defaults.algorithm.workingSize);
     QCOMPARE(settings.algorithm.colorClusters, defaults.algorithm.colorClusters);
     QCOMPARE(settings.algorithm.colorSmoothingPx, defaults.algorithm.colorSmoothingPx);
+    QCOMPARE(settings.algorithm.antialiasPx, defaults.algorithm.antialiasPx);
     QCOMPARE(settings.algorithm.blurSigma, defaults.algorithm.blurSigma);
     QCOMPARE(settings.algorithm.autoLevels, defaults.algorithm.autoLevels);
     QCOMPARE(settings.algorithm.shadeLevels, defaults.algorithm.shadeLevels);
@@ -69,6 +70,7 @@ void SettingsTests::saveAndLoadRoundTrip()
     original.algorithm.shadeLevels = 9;
     original.algorithm.minRegionPercent = 0.15;
     original.algorithm.boundaryTolerancePx = 1.2;
+    original.algorithm.antialiasPx = 0.6;
     original.output.paper = QStringLiteral("letter");
     original.output.orientation = QStringLiteral("landscape");
     original.output.lineWidthMm = 0.35;
@@ -92,6 +94,7 @@ void SettingsTests::saveAndLoadRoundTrip()
     QVERIFY(text.contains(QStringLiteral("color_clusters=21")));
     QVERIFY(text.contains(QStringLiteral("color_smoothing_px=1.5")));
     QVERIFY(text.contains(QStringLiteral("shade_levels=9")));
+    QVERIFY(text.contains(QStringLiteral("antialias_px=0.6")));
     QVERIFY(text.contains(QStringLiteral("open_after_generate=false")));
     QVERIFY(text.contains(QStringLiteral("schema=2")));
 
@@ -108,6 +111,7 @@ void SettingsTests::saveAndLoadRoundTrip()
     QCOMPARE(loaded.algorithm.shadeLevels, original.algorithm.shadeLevels);
     QCOMPARE(loaded.algorithm.minRegionPercent, original.algorithm.minRegionPercent);
     QCOMPARE(loaded.algorithm.boundaryTolerancePx, original.algorithm.boundaryTolerancePx);
+    QCOMPARE(loaded.algorithm.antialiasPx, original.algorithm.antialiasPx);
     QCOMPARE(loaded.output.paper, original.output.paper);
     QCOMPARE(loaded.output.orientation, original.output.orientation);
     QCOMPARE(loaded.output.lineWidthMm, original.output.lineWidthMm);
@@ -138,6 +142,7 @@ gamma=not-a-number
 shade_levels=99
 min_region_percent=-2
 boundary_tolerance_px=50
+antialias_px=99
 
 [output]
 paper=A3
@@ -166,6 +171,7 @@ preview_mode=sideways
     QCOMPARE(settings.algorithm.shadeLevels, kMaxShadeLevels);
     QCOMPARE(settings.algorithm.minRegionPercent, kMinRegionPercent);
     QCOMPARE(settings.algorithm.boundaryTolerancePx, kMaxBoundaryTolerancePx);
+    QCOMPARE(settings.algorithm.antialiasPx, kMaxAntialiasPx);
     QCOMPARE(settings.output.paper, QStringLiteral("a4"));
     QCOMPARE(settings.output.orientation, QStringLiteral("auto"));
     QCOMPARE(settings.output.lineWidthMm, kMinLineWidthMm);
@@ -216,6 +222,7 @@ void SettingsTests::validationReplacesNonFiniteNumbers()
     alg.blurSigma = std::numeric_limits<double>::quiet_NaN();
     alg.gamma = std::numeric_limits<double>::infinity();
     alg.minRegionPercent = -std::numeric_limits<double>::infinity();
+    alg.antialiasPx = std::numeric_limits<double>::quiet_NaN();
     alg.workingSize = 1;
     QVERIFY(validate(alg));
     QCOMPARE(alg.segmentationMode, AlgorithmSettings{}.segmentationMode);
@@ -224,6 +231,7 @@ void SettingsTests::validationReplacesNonFiniteNumbers()
     QCOMPARE(alg.blurSigma, AlgorithmSettings{}.blurSigma);
     QCOMPARE(alg.gamma, AlgorithmSettings{}.gamma);
     QCOMPARE(alg.minRegionPercent, AlgorithmSettings{}.minRegionPercent);
+    QCOMPARE(alg.antialiasPx, AlgorithmSettings{}.antialiasPx);
     QCOMPARE(alg.workingSize, kMinWorkingSize);
 
     AlgorithmSettings focus;

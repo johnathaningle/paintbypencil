@@ -68,6 +68,7 @@ bool validate(AlgorithmSettings &s)
                        defaults.minRegionPercent);
     changed |= clampTo(s.boundaryTolerancePx, kMinBoundaryTolerancePx, kMaxBoundaryTolerancePx,
                        defaults.boundaryTolerancePx);
+    changed |= clampTo(s.antialiasPx, kMinAntialiasPx, kMaxAntialiasPx, defaults.antialiasPx);
     return changed;
 }
 

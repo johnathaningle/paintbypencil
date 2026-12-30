@@ -553,6 +553,41 @@
                 </property>
                </widget>
               </item>
+              <item row="2" column="0">
+               <widget class="QLabel" name="labelAntialias">
+                <property name="text">
+                 <string>Edge antialiasing</string>
+                </property>
+                <property name="buddy">
+                 <cstring>antialias</cstring>
+                </property>
+               </widget>
+              </item>
+              <item row="2" column="1">
+               <widget class="QDoubleSpinBox" name="antialias">
+                <property name="toolTip">
+                 <string>Smooths stair-stepped and noisy segment boundaries into subpixel outlines for low-quality photos. 0 keeps the original pixel-step geometry; higher values smooth more.</string>
+                </property>
+                <property name="decimals">
+                 <number>1</number>
+                </property>
+                <property name="minimum">
+                 <double>0.000000000000000</double>
+                </property>
+                <property name="maximum">
+                 <double>2.000000000000000</double>
+                </property>
+                <property name="singleStep">
+                 <double>0.100000000000000</double>
+                </property>
+                <property name="value">
+                 <double>1.000000000000000</double>
+                </property>
+                <property name="suffix">
+                 <string> px</string>
+                </property>
+               </widget>
+              </item>
              </layout>
             </widget>
            </item>
