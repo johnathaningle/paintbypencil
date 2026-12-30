@@ -194,7 +194,7 @@ CMakeLists.txt, CMakePresets.json
 src/
   main.cpp
   core/          image loading, tone/color segmentation, shared sheet layout, HTML (pencil_core)
-  app/           settings model, preview controller/pane, main window
+  app/           settings model, preview controller/pane, main window, Qt Designer .ui forms
 tests/
   test_core.cpp
   test_settings.cpp

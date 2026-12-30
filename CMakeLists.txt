@@ -7,6 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Concurrent Test)
+set(CMAKE_AUTOUIC ON)
 qt_standard_project_setup(REQUIRES 6.4)
 
 function(pencil_enable_warnings target)
@@ -53,8 +54,10 @@ qt_add_executable(paintbypencil WIN32 MACOSX_BUNDLE
     src/app/PreviewController.cpp
     src/app/PreviewPane.h
     src/app/PreviewPane.cpp
+    src/app/PreviewPane.ui
     src/app/MainWindow.h
     src/app/MainWindow.cpp
+    src/app/MainWindow.ui
 )
 target_link_libraries(paintbypencil PRIVATE pencil_core Qt6::Widgets Qt6::Concurrent)
 target_compile_features(paintbypencil PRIVATE cxx_std_23)

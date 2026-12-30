@@ -64,7 +64,6 @@ private:
     void showAbout();
 
     [[nodiscard]] QString defaultOutputPath() const;
-    [[nodiscard]] QWidget *buildSettingsPanel();
 
     AppSettings m_settings;
     QImage m_sourceImage;

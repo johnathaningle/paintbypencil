@@ -19,6 +19,7 @@ set_tests_properties(tst_settings PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscr
 qt_add_executable(tst_ui test_ui.cpp
     ${CMAKE_SOURCE_DIR}/src/app/PreviewPane.h
     ${CMAKE_SOURCE_DIR}/src/app/PreviewPane.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/PreviewPane.ui
 )
 target_link_libraries(tst_ui PRIVATE pencil_core Qt6::Test Qt6::Widgets Qt6::Gui Qt6::Core)
 target_include_directories(tst_ui PRIVATE ${CMAKE_SOURCE_DIR}/src)

@@ -1,5 +1,7 @@
 #include "app/PreviewPane.h"
 
+#include "ui_PreviewPane.h"
+
 #include <QApplication>
 #include <QButtonGroup>
 #include <QDragEnterEvent>
@@ -7,7 +9,6 @@
 #include <QDropEvent>
 #include <QFontMetricsF>
 #include <QFrame>
-#include <QHBoxLayout>
 #include <QLabel>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -16,7 +17,6 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QUrl>
-#include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
@@ -700,68 +700,36 @@ void PreviewCanvas::paintFocusOverlay(QPainter &painter) const
 PreviewPane::PreviewPane(QWidget *parent)
     : QWidget(parent)
 {
+    Ui::PreviewPane ui;
+    ui.setupUi(this);
+    ui.rootLayout->setStretchFactor(ui.canvas, 1);
+
     setObjectName(QStringLiteral("previewPane"));
-    setMinimumSize(380, 320);
-    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    m_toolbar = ui.previewToolbar;
+    m_sourceButton = ui.sourceButton;
+    m_worksheetButton = ui.worksheetButton;
+    m_referenceButton = ui.referenceButton;
+    m_focusButton = ui.focusButton;
+    m_clearFocusButton = ui.toolButton;
+    m_statusLabel = ui.previewStatus;
+    m_canvas = ui.canvas;
 
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(8);
-
-    m_toolbar = new QFrame(this);
-    m_toolbar->setObjectName(QStringLiteral("previewToolbar"));
-    m_toolbar->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-    auto *bar = new QHBoxLayout(m_toolbar);
-    bar->setContentsMargins(8, 6, 10, 6);
-    bar->setSpacing(4);
+    // Preserve the shared style-sheet object names used by the preview toolbar buttons.
+    m_sourceButton->setObjectName(QStringLiteral("modeButton"));
+    m_worksheetButton->setObjectName(QStringLiteral("modeButton"));
+    m_referenceButton->setObjectName(QStringLiteral("modeButton"));
+    m_focusButton->setObjectName(QStringLiteral("modeButton"));
+    for (QPushButton *button : {m_sourceButton, m_worksheetButton, m_referenceButton, m_focusButton,
+                                m_clearFocusButton}) {
+        button->setCursor(Qt::PointingHandCursor);
+        button->setFocusPolicy(Qt::TabFocus);
+    }
 
     auto *group = new QButtonGroup(this);
     group->setExclusive(true);
-
-    const auto makeModeButton = [&](const QString &text, PreviewMode mode) {
-        auto *button = new QPushButton(text, m_toolbar);
-        button->setObjectName(QStringLiteral("modeButton"));
-        button->setCheckable(true);
-        button->setCursor(Qt::PointingHandCursor);
-        button->setFocusPolicy(Qt::TabFocus);
-        group->addButton(button, static_cast<int>(mode));
-        bar->addWidget(button);
-        return button;
-    };
-    m_sourceButton = makeModeButton(tr("Source"), PreviewMode::Source);
-    m_worksheetButton = makeModeButton(tr("Worksheet"), PreviewMode::Worksheet);
-    m_referenceButton = makeModeButton(tr("Reference"), PreviewMode::Reference);
-    m_sourceButton->setToolTip(tr("Show the loaded source image."));
-    m_worksheetButton->setToolTip(tr("Show the numbered worksheet preview; labels and margins match the printed HTML."));
-    m_referenceButton->setToolTip(tr("Show the greyscale tone reference preview."));
-
-    bar->addStretch(1);
-
-    m_focusButton = new QPushButton(tr("Focus area"), m_toolbar);
-    m_focusButton->setObjectName(QStringLiteral("modeButton"));
-    m_focusButton->setCheckable(true);
-    m_focusButton->setCursor(Qt::PointingHandCursor);
-    m_focusButton->setFocusPolicy(Qt::TabFocus);
-    m_focusButton->setToolTip(tr("Drag a rectangle over a face or important detail. Focus areas keep finer "
-                                 "regions and thinner shapes."));
-    bar->addWidget(m_focusButton);
-
-    m_clearFocusButton = new QPushButton(tr("Clear"), m_toolbar);
-    m_clearFocusButton->setObjectName(QStringLiteral("toolButton"));
-    m_clearFocusButton->setCursor(Qt::PointingHandCursor);
-    m_clearFocusButton->setFocusPolicy(Qt::TabFocus);
-    m_clearFocusButton->setToolTip(tr("Remove the focus area and return to uniform cleanup."));
-    bar->addWidget(m_clearFocusButton);
-
-    m_statusLabel = new QLabel(m_toolbar);
-    m_statusLabel->setObjectName(QStringLiteral("previewStatus"));
-    m_statusLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    m_statusLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
-    bar->addWidget(m_statusLabel);
-    layout->addWidget(m_toolbar);
-
-    m_canvas = new PreviewCanvas(this);
-    layout->addWidget(m_canvas, 1);
+    group->addButton(m_sourceButton, static_cast<int>(PreviewMode::Source));
+    group->addButton(m_worksheetButton, static_cast<int>(PreviewMode::Worksheet));
+    group->addButton(m_referenceButton, static_cast<int>(PreviewMode::Reference));
 
     connect(group, &QButtonGroup::idClicked, this, [this](int id) {
         const PreviewMode mode = static_cast<PreviewMode>(id);

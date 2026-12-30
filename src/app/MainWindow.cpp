@@ -2,6 +2,7 @@
 
 #include "app/PreviewPane.h"
 #include "core/Validation.h"
+#include "ui_MainWindow.h"
 
 #include <QAction>
 #include <QApplication>
@@ -16,26 +17,18 @@
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFormLayout>
 #include <QFrame>
-#include <QGroupBox>
-#include <QHBoxLayout>
 #include <QImageReader>
-#include <QKeySequence>
 #include <QLabel>
-#include <QMenu>
-#include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
 #include <QSaveFile>
-#include <QScrollArea>
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTimer>
 #include <QUrl>
-#include <QVBoxLayout>
 
 #include <algorithm>
 #include <memory>
@@ -95,9 +88,6 @@ constexpr int kPreviewLimit = 1400;
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
 {
-    setWindowTitle(tr("Paint by Pencil"));
-    resize(1180, 780);
-    setMinimumSize(960, 640);
     setAcceptDrops(true); // dropping anywhere on the window loads a source image
 
     m_saveTimer = new QTimer(this);
@@ -182,253 +172,65 @@ bool MainWindow::openImage(const QString &path)
     return loadImageFile(path);
 }
 
-QWidget *MainWindow::buildSettingsPanel()
-{
-    m_sidePanel = new QFrame(this);
-    m_sidePanel->setObjectName(QStringLiteral("sidePanel"));
-    m_sidePanel->setFixedWidth(374);
-
-    auto *sideLayout = new QVBoxLayout(m_sidePanel);
-    sideLayout->setContentsMargins(16, 16, 16, 14);
-    sideLayout->setSpacing(10);
-
-    auto *brandTitle = new QLabel(tr("Paint by Pencil"), m_sidePanel);
-    brandTitle->setObjectName(QStringLiteral("brandTitle"));
-    sideLayout->addWidget(brandTitle);
-
-    auto *brandSubtitle = new QLabel(
-        tr("Turn a photo into a numbered worksheet and shade each region with pencil."), m_sidePanel);
-    brandSubtitle->setObjectName(QStringLiteral("brandSubtitle"));
-    brandSubtitle->setWordWrap(true);
-    sideLayout->addWidget(brandSubtitle);
-
-    auto *scroll = new QScrollArea(m_sidePanel);
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-
-    auto *content = new QWidget(scroll);
-    content->setObjectName(QStringLiteral("settingsContent"));
-    auto *contentLayout = new QVBoxLayout(content);
-    contentLayout->setContentsMargins(0, 4, 4, 4);
-    contentLayout->setSpacing(10);
-
-    const auto makeForm = [&](const QString &title) {
-        auto *group = new QGroupBox(title, content);
-        auto *form = new QFormLayout(group);
-        form->setContentsMargins(10, 12, 10, 10);
-        form->setHorizontalSpacing(10);
-        form->setVerticalSpacing(8);
-        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-        contentLayout->addWidget(group);
-        return form;
-    };
-
-    // Segmentation.
-    QFormLayout *segForm = makeForm(tr("Segmentation"));
-
-    m_segmentationMode = new QComboBox(content);
-    m_segmentationMode->addItem(tr("Color shapes (recommended)"), QStringLiteral("color"));
-    m_segmentationMode->addItem(tr("Tone bands (legacy)"), QStringLiteral("tone"));
-    m_segmentationMode->setToolTip(tr("Color shapes segments by color and lightness together, then assigns pencil "
-                                      "shades from region lightness. Tone bands uses the original lightness-only "
-                                      "banding."));
-    segForm->addRow(tr("Mode"), m_segmentationMode);
-
-    m_workingSize = new QSpinBox(content);
-    m_workingSize->setRange(kMinWorkingSize, kMaxWorkingSize);
-    m_workingSize->setSingleStep(100);
-    m_workingSize->setSuffix(tr(" px"));
-    m_workingSize->setToolTip(tr("Longest side of the image used for segmentation. Higher values preserve finer "
-                                 "detail and take longer to process."));
-    segForm->addRow(tr("Working size"), m_workingSize);
-
-    m_colorClustersLabel = new QLabel(tr("Color detail"), content);
-    m_colorClusters = new QSpinBox(content);
-    m_colorClusters->setRange(kMinColorClusters, kMaxColorClusters);
-    m_colorClusters->setToolTip(tr("Number of color groups used to find shape boundaries. Higher values preserve "
-                                   "more colors and small details but create more regions to shade. A detected "
-                                   "detailed skin or face area also gets its own local color groups."));
-    segForm->addRow(m_colorClustersLabel, m_colorClusters);
-
-    m_colorSmoothingLabel = new QLabel(tr("Edge smoothing"), content);
-    m_colorSmoothing = new QDoubleSpinBox(content);
-    m_colorSmoothing->setRange(kMinColorSmoothingPx, kMaxColorSmoothingPx);
-    m_colorSmoothing->setSingleStep(0.5);
-    m_colorSmoothing->setDecimals(1);
-    m_colorSmoothing->setSuffix(tr(" px"));
-    m_colorSmoothing->setToolTip(tr("Edge-preserving smoothness for color shapes. Reduces grain and tiny fragments "
-                                    "while keeping color boundaries; 0 disables it."));
-    segForm->addRow(m_colorSmoothingLabel, m_colorSmoothing);
-
-    m_blurLabel = new QLabel(tr("Pre-blur"), content);
-    m_blurSigma = new QDoubleSpinBox(content);
-    m_blurSigma->setRange(kMinBlurSigma, kMaxBlurSigma);
-    m_blurSigma->setSingleStep(0.1);
-    m_blurSigma->setDecimals(1);
-    m_blurSigma->setSuffix(tr(" px"));
-    m_blurSigma->setToolTip(tr("Gaussian blur before tone separation in Tone bands mode. Reduces grain and tiny "
-                               "regions; 0 disables it."));
-    segForm->addRow(m_blurLabel, m_blurSigma);
-
-    // Shade and tone.
-    QFormLayout *toneForm = makeForm(tr("Shade and tone"));
-
-    m_autoLevels = new QCheckBox(tr("Stretch tones automatically"), content);
-    m_autoLevels->setToolTip(tr("Stretch the darkest and lightest useful tones to full black and white before "
-                                "assigning shade levels."));
-    toneForm->addRow(m_autoLevels);
-
-    m_contrastClip = new QDoubleSpinBox(content);
-    m_contrastClip->setRange(kMinContrastClipPercent, kMaxContrastClipPercent);
-    m_contrastClip->setSingleStep(0.1);
-    m_contrastClip->setDecimals(1);
-    m_contrastClip->setSuffix(tr(" %"));
-    m_contrastClip->setToolTip(tr("Percentage of darkest and lightest tones ignored at each end when stretching "
-                                  "contrast."));
-    toneForm->addRow(tr("Contrast clip"), m_contrastClip);
-
-    m_gamma = new QDoubleSpinBox(content);
-    m_gamma->setRange(kMinGamma, kMaxGamma);
-    m_gamma->setSingleStep(0.05);
-    m_gamma->setDecimals(2);
-    m_gamma->setToolTip(tr("Midtone adjustment. Values above 1 lighten midtones; values below 1 darken them."));
-    toneForm->addRow(tr("Gamma"), m_gamma);
-
-    m_shadeLevels = new QSpinBox(content);
-    m_shadeLevels->setRange(kMinShadeLevels, kMaxShadeLevels);
-    m_shadeLevels->setToolTip(tr("Number of pencil shades, labelled 1 to N. Level 1 is bare paper; each other level "
-                                 "maps to a suggested pencil grade. In Color shapes mode, changing this only "
-                                 "reassigns tones and does not redraw segment boundaries."));
-    toneForm->addRow(tr("Shade levels"), m_shadeLevels);
-
-    // Segments.
-    QFormLayout *segmentForm = makeForm(tr("Segments"));
-
-    m_minRegion = new QDoubleSpinBox(content);
-    m_minRegion->setRange(kMinRegionPercent, kMaxRegionPercent);
-    m_minRegion->setSingleStep(0.01);
-    m_minRegion->setDecimals(2);
-    m_minRegion->setSuffix(tr(" %"));
-    m_minRegion->setToolTip(tr("Regions smaller than this share of the page are merged into the adjacent region with "
-                               "the closest mean tone (Tone bands) or closest mean color (Color shapes). Larger "
-                               "values give simpler sheets with more legible numbers."));
-    segmentForm->addRow(tr("Min region area"), m_minRegion);
-
-    m_boundaryTolerance = new QDoubleSpinBox(content);
-    m_boundaryTolerance->setRange(kMinBoundaryTolerancePx, kMaxBoundaryTolerancePx);
-    m_boundaryTolerance->setSingleStep(0.1);
-    m_boundaryTolerance->setDecimals(1);
-    m_boundaryTolerance->setSuffix(tr(" px"));
-    m_boundaryTolerance->setToolTip(tr("Maximum boundary straightening distance in working pixels. If straightening "
-                                       "would cross another boundary, a smaller tolerance is used automatically."));
-    segmentForm->addRow(tr("Boundary smoothing"), m_boundaryTolerance);
-
-    // Output.
-    QFormLayout *outputForm = makeForm(tr("Output"));
-
-    m_paper = new QComboBox(content);
-    m_paper->addItem(tr("A4"), QStringLiteral("a4"));
-    m_paper->addItem(tr("Letter"), QStringLiteral("letter"));
-    m_paper->setToolTip(tr("Paper size used for the worksheet's print layout."));
-    outputForm->addRow(tr("Paper"), m_paper);
-
-    m_orientation = new QComboBox(content);
-    m_orientation->addItem(tr("Auto (match image)"), QStringLiteral("auto"));
-    m_orientation->addItem(tr("Portrait"), QStringLiteral("portrait"));
-    m_orientation->addItem(tr("Landscape"), QStringLiteral("landscape"));
-    m_orientation->setToolTip(tr("Page orientation. Auto uses landscape when the working image is wider than it is "
-                                 "tall."));
-    outputForm->addRow(tr("Orientation"), m_orientation);
-
-    m_lineWidth = new QDoubleSpinBox(content);
-    m_lineWidth->setRange(kMinLineWidthMm, kMaxLineWidthMm);
-    m_lineWidth->setSingleStep(0.05);
-    m_lineWidth->setDecimals(2);
-    m_lineWidth->setSuffix(tr(" mm"));
-    m_lineWidth->setToolTip(tr("Printed outline thickness. 0.25 mm is a fine pen line; thicker lines are easier to "
-                               "see but compete with pencil shading."));
-    outputForm->addRow(tr("Outline width"), m_lineWidth);
-
-    m_includeReference = new QCheckBox(tr("Include shaded reference page"), content);
-    m_includeReference->setToolTip(tr("Add a second printed page showing the regions filled with their target "
-                                      "greys."));
-    outputForm->addRow(m_includeReference);
-
-    m_openAfterGenerate = new QCheckBox(tr("Open in browser after generating"), content);
-    m_openAfterGenerate->setToolTip(tr("Open the saved HTML document in the default browser after it is written."));
-    outputForm->addRow(m_openAfterGenerate);
-
-    contentLayout->addStretch(1);
-    scroll->setWidget(content);
-    sideLayout->addWidget(scroll, 1);
-
-    m_generateButton = new QPushButton(tr("Generate HTML\u2026"), m_sidePanel);
-    m_generateButton->setObjectName(QStringLiteral("primaryButton"));
-    m_generateButton->setMinimumHeight(38);
-    m_generateButton->setToolTip(tr("Choose where to save the self-contained HTML worksheet (Ctrl+G)."));
-    sideLayout->addWidget(m_generateButton);
-
-    auto *secondaryRow = new QHBoxLayout;
-    secondaryRow->setSpacing(8);
-    m_openButton = new QPushButton(tr("Open image\u2026"), m_sidePanel);
-    m_openButton->setToolTip(tr("Choose an image file to use as the source (Ctrl+O)."));
-    m_restoreButton = new QPushButton(tr("Restore defaults"), m_sidePanel);
-    m_restoreButton->setToolTip(tr("Reset segmentation and output settings to their defaults. Saved folders and "
-                                   "window size are kept."));
-    secondaryRow->addWidget(m_openButton, 1);
-    secondaryRow->addWidget(m_restoreButton, 1);
-    sideLayout->addLayout(secondaryRow);
-
-    auto *pathLabel = new QLabel(tr("Settings file:\n%1").arg(QDir::toNativeSeparators(defaultSettingsPath())),
-                                 m_sidePanel);
-    pathLabel->setObjectName(QStringLiteral("settingsPath"));
-    pathLabel->setWordWrap(true);
-    pathLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    sideLayout->addWidget(pathLabel);
-
-    return m_sidePanel;
-}
-
 void MainWindow::buildUi()
 {
-    auto *central = new QWidget(this);
-    auto *layout = new QHBoxLayout(central);
-    layout->setContentsMargins(12, 12, 12, 12);
-    layout->setSpacing(12);
+    Ui::MainWindow ui;
+    ui.setupUi(this);
+    ui.centralLayout->setStretch(1, 1);
+    ui.secondaryButtonsLayout->setStretch(0, 1);
+    ui.secondaryButtonsLayout->setStretch(1, 1);
 
-    layout->addWidget(buildSettingsPanel());
+    m_sidePanel = ui.sidePanel;
+    m_generateButton = ui.primaryButton;
+    m_openButton = ui.openButton;
+    m_restoreButton = ui.restoreButton;
+    m_previewPane = ui.previewPane;
 
-    m_previewPane = new PreviewPane(central);
+    m_openAction = ui.actionOpenImage;
+    m_generateAction = ui.actionGenerateHtml;
+    m_quitAction = ui.actionQuit;
+    m_aboutAction = ui.actionAbout;
+
+    m_segmentationMode = ui.segmentationMode;
+    m_workingSize = ui.workingSize;
+    m_colorClusters = ui.colorClusters;
+    m_colorSmoothing = ui.colorSmoothing;
+    m_colorClustersLabel = ui.colorClustersLabel;
+    m_colorSmoothingLabel = ui.colorSmoothingLabel;
+    m_blurLabel = ui.blurLabel;
+    m_blurSigma = ui.blurSigma;
+    m_autoLevels = ui.autoLevels;
+    m_contrastClip = ui.contrastClip;
+    m_gamma = ui.gamma;
+    m_shadeLevels = ui.shadeLevels;
+    m_minRegion = ui.minRegion;
+    m_boundaryTolerance = ui.boundaryTolerance;
+    m_paper = ui.paper;
+    m_orientation = ui.orientation;
+    m_lineWidth = ui.lineWidth;
+    m_includeReference = ui.includeReference;
+    m_openAfterGenerate = ui.openAfterGenerate;
+
+    // uic does not emit userData values from Designer item properties, so attach the INI
+    // values to the items populated in the .ui file.
+    m_segmentationMode->setItemData(0, QStringLiteral("color"));
+    m_segmentationMode->setItemData(1, QStringLiteral("tone"));
+    m_paper->setItemData(0, QStringLiteral("a4"));
+    m_paper->setItemData(1, QStringLiteral("letter"));
+    m_orientation->setItemData(0, QStringLiteral("auto"));
+    m_orientation->setItemData(1, QStringLiteral("portrait"));
+    m_orientation->setItemData(2, QStringLiteral("landscape"));
+
+    ui.settingsPath->setText(tr("Settings file:\n%1").arg(QDir::toNativeSeparators(defaultSettingsPath())));
     m_previewPane->setToolTip(tr("Live preview. Drop an image file here or elsewhere on the window to load it."));
-    layout->addWidget(m_previewPane, 1);
-
-    setCentralWidget(central);
     statusBar()->setSizeGripEnabled(true);
 }
 
 void MainWindow::buildMenus()
 {
-    QMenu *fileMenu = menuBar()->addMenu(tr("&File"));
-
-    m_openAction = fileMenu->addAction(tr("&Open image\u2026"));
-    m_openAction->setShortcut(QKeySequence::Open);
     connect(m_openAction, &QAction::triggered, this, &MainWindow::openImageDialog);
-
-    m_generateAction = fileMenu->addAction(tr("&Generate HTML\u2026"));
-    m_generateAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+G")));
     connect(m_generateAction, &QAction::triggered, this, &MainWindow::requestGenerate);
-
-    fileMenu->addSeparator();
-
-    m_quitAction = fileMenu->addAction(tr("&Quit"));
-    m_quitAction->setShortcut(QKeySequence::Quit);
     connect(m_quitAction, &QAction::triggered, this, &QWidget::close);
-
-    QMenu *helpMenu = menuBar()->addMenu(tr("&Help"));
-    m_aboutAction = helpMenu->addAction(tr("&About Paint by Pencil"));
     connect(m_aboutAction, &QAction::triggered, this, &MainWindow::showAbout);
 }
 
