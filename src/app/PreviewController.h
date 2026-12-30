@@ -102,6 +102,7 @@ private:
     void startJob(JobKind kind);
     void resumeAfterExport();
     bool applyCachedPreview();
+    void publishPreview(std::shared_ptr<const SheetScene> scene, bool refined);
     void wantDraft();
     void cancelPreviewSchedule();
     void refreshBusy();
@@ -128,6 +129,8 @@ private:
 
     std::optional<CachedDocument> m_cache;
     std::optional<ExportRequest> m_pendingExport;
+    std::shared_ptr<const VectorDocument> m_displayedDocument;
+    bool m_hasDisplayedPreview = false;
 
     QTimer *m_draftTimer = nullptr;
     QTimer *m_refineTimer = nullptr;

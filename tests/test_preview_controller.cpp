@@ -405,6 +405,9 @@ void PreviewControllerTests::focusChangeReanalyzesColorShapes()
     QTRY_VERIFY_WITH_TIMEOUT(recorder.updates.size() > beforeCount && recorder.updates.back().refined
                                  && !controller.isPreviewBusy(),
                              8000);
+    // The previous refined preview stays visible during the draft pass, so changing focus
+    // produces one refined UI update rather than a draft flash followed by refined.
+    QCOMPARE(recorder.updates.size(), beforeCount + 1);
     QVERIFY(lastScene(recorder)->document.get() != beforeDocument.get());
     QVERIFY(!lastScene(recorder)->layout.legend.empty());
 
@@ -418,6 +421,7 @@ void PreviewControllerTests::focusChangeReanalyzesColorShapes()
     QTRY_VERIFY_WITH_TIMEOUT(recorder.updates.size() > focusedCount && recorder.updates.back().refined
                                  && !controller.isPreviewBusy(),
                              8000);
+    QCOMPARE(recorder.updates.size(), focusedCount + 1);
 }
 
 void PreviewControllerTests::workingSizeGrowthReusesDraftThenRefines()

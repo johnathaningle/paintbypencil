@@ -43,7 +43,7 @@ For a debug build, use `--preset debug`.
    - **Tone bands (legacy)** is the original luminance-only pipeline.
 3. Adjust the settings. The live preview updates automatically and offers three views: **Source**, **Worksheet** (numbered outlines), and **Reference** (filled greyscale likeness).
 4. New settings open on **Reference**, so loading an image immediately shows the greyscale result. Source and Worksheet are one click away, and the chosen view is remembered.
-5. While shape settings are changing, a fast reduced-detail preview appears first with the status **Draft preview · refining…**. Once settings settle, a full-resolution **Refined preview** replaces it and matches what export will produce. The previous preview stays visible while a new one is prepared.
+5. While settings are changing, the previous preview stays visible while the new preview is prepared. Once settings settle, a full-resolution **Refined preview** replaces it and matches what export will produce, so changing settings such as the focus area produces a single stable update instead of flashing an intermediate draft.
 6. Choose **Generate HTML…** (`Ctrl+G`), pick a destination, and open the result in a browser. Export always uses the current full settings and never depends on whether the refined preview has finished.
 7. Print from the browser. Page 1 is the worksheet and page 2 is the shaded reference. Disable **Include shaded reference page** for a one-page print.
 
@@ -159,8 +159,9 @@ Shade numbers are **shade codes**, not unique region IDs: every region marked `3
 
 A single `PreviewController` owns the background worker shared by previews and exports:
 
-- New image or shape-setting changes are debounced briefly, then a draft pass runs at a longest side capped at 900 px.
+- For a newly loaded image, a fast draft pass at a longest side capped at 900 px appears first.
 - Once edits settle, a refined pass runs at the selected working size and replaces the draft.
+- After a preview is already visible, changing settings (such as the focus area) keeps the current preview on screen while the next pass runs; only the new refined result replaces it, avoiding a low-resolution draft flash.
 - Only the newest request may update the UI; superseded results are discarded instead of queued.
 - Output-layout changes reuse the cached vector document. In Color shapes mode, both shape settings (mode, working size, color detail, edge smoothing, region size, boundary smoothing, antialiasing, focus rectangle) and tone settings (auto levels, contrast clip, gamma, shade levels) rerun segmentation because same-shade merging depends on the final tones.
 - Export takes priority, always runs at full resolution, and pauses preview work until it finishes.
