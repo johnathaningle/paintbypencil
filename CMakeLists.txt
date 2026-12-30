@@ -26,6 +26,8 @@ add_library(pencil_core STATIC
     src/core/GrayImage.cpp
     src/core/ColorImage.h
     src/core/ColorImage.cpp
+    src/core/ImageLoader.h
+    src/core/ImageLoader.cpp
     src/core/Segmenter.h
     src/core/Segmenter.cpp
     src/core/ColorSegmenter.h

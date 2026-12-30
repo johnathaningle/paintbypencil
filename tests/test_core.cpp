@@ -2,6 +2,7 @@
 #include "core/ColorSegmenter.h"
 #include "core/GrayImage.h"
 #include "core/HtmlWriter.h"
+#include "core/ImageLoader.h"
 #include "core/Pipeline.h"
 #include "core/Segmenter.h"
 #include "core/Validation.h"
@@ -9,6 +10,9 @@
 
 #include <QColor>
 #include <QImage>
+#include <QImageReader>
+#include <QScopeGuard>
+#include <QTemporaryDir>
 #include <QLocale>
 #include <QSet>
 #include <QXmlStreamReader>
@@ -187,6 +191,7 @@ private slots:
     void htmlIsDeterministicAndLocaleIndependent();
     void sharedSheetLayoutDrivesPreviewAndHtml();
     void workingColorFlattensAndDownscales();
+    void imageLoaderDownscalesWithinAllocationLimit();
     void colorSegmentationSeparatesEqualLightnessHues();
     void colorSegmentationPosterizesGradient();
     void colorLoopsTileEveryOriginalPixel();
@@ -859,6 +864,56 @@ void CoreTests::workingColorFlattensAndDownscales()
     const ColorImage untouched = makeWorkingColor(small, 400);
     QCOMPARE(untouched.width, 10);
     QCOMPARE(untouched.height, 5);
+}
+
+void CoreTests::imageLoaderDownscalesWithinAllocationLimit()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString largePath = dir.filePath(QStringLiteral("large.png"));
+    QImage large(1000, 600, QImage::Format_RGB32);
+    for (int y = 0; y < large.height(); ++y) {
+        for (int x = 0; x < large.width(); ++x)
+            large.setPixelColor(x, y, QColor((x * 255) / 999, (y * 255) / 599, 120));
+    }
+    QVERIFY(large.save(largePath));
+
+    const int previousLimit = QImageReader::allocationLimit();
+    const auto restoreLimit = qScopeGuard([previousLimit] {
+        QImageReader::setAllocationLimit(previousLimit);
+    });
+    // Force the decoded full image to exceed Qt's limit so the loader must use its bounded
+    // decode path rather than a plain QImageReader::read().
+    QImageReader::setAllocationLimit(1);
+
+    const LoadedImage bounded = loadImageBounded(largePath, 400);
+    QVERIFY2(bounded.error.isEmpty(), qPrintable(bounded.error));
+    QVERIFY(!bounded.image.isNull());
+    QCOMPARE(bounded.image.width(), 400);
+    QCOMPARE(bounded.image.height(), 240);
+    QCOMPARE(bounded.originalSize, QSize(1000, 600));
+    QVERIFY(bounded.downscaled);
+    QCOMPARE(QImageReader::allocationLimit(), 1);
+
+    // Without scaling, the same photo would still fail the 1 MB limit unless the loader's
+    // bounded temporary limit works; the cap path should decode it and restore the limit.
+    const LoadedImage full = loadImageBounded(largePath, 4000);
+    QVERIFY2(full.error.isEmpty(), qPrintable(full.error));
+    QVERIFY(!full.image.isNull());
+    QCOMPARE(full.image.size(), QSize(1000, 600));
+    QVERIFY(!full.downscaled);
+    QCOMPARE(QImageReader::allocationLimit(), 1);
+
+    const QString smallPath = dir.filePath(QStringLiteral("small.png"));
+    QImage small(200, 100, QImage::Format_RGB32);
+    small.fill(QColor(80, 120, 160));
+    QVERIFY(small.save(smallPath));
+    const LoadedImage untouched = loadImageBounded(smallPath, 400);
+    QVERIFY2(untouched.error.isEmpty(), qPrintable(untouched.error));
+    QCOMPARE(untouched.image.size(), QSize(200, 100));
+    QCOMPARE(untouched.originalSize, QSize(200, 100));
+    QVERIFY(!untouched.downscaled);
 }
 
 void CoreTests::colorSegmentationSeparatesEqualLightnessHues()

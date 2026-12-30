@@ -1,6 +1,7 @@
 #include "app/MainWindow.h"
 
 #include "app/PreviewPane.h"
+#include "core/ImageLoader.h"
 #include "core/Validation.h"
 #include "ui_MainWindow.h"
 
@@ -469,17 +470,19 @@ void MainWindow::openImageDialog()
 bool MainWindow::loadImageFile(const QString &path)
 {
     const QFileInfo info(path);
-    QImageReader reader(info.absoluteFilePath());
-    reader.setAutoTransform(true);
-    const QImage image = reader.read();
-    if (image.isNull()) {
-        const QString detail = reader.errorString().isEmpty() ? tr("Unsupported or unreadable image file.")
-                                                              : reader.errorString();
+    // Decoding at up to the maximum working size avoids keeping huge full-resolution
+    // buffers in memory and prevents Qt's allocation limit from rejecting large photos.
+    LoadedImage loaded = loadImageBounded(info.absoluteFilePath(), kMaxWorkingSize);
+    if (loaded.image.isNull()) {
+        const QString detail = loaded.error.isEmpty() ? tr("Unsupported or unreadable image file.")
+                                                      : loaded.error;
         QMessageBox::warning(this, tr("Cannot open image"),
                              tr("\"%1\" could not be loaded as an image.\n\n%2").arg(info.fileName(), detail));
         statusBar()->showMessage(tr("Could not load %1").arg(info.fileName()), 6000);
         return false;
     }
+    const QImage &image = loaded.image;
+    const QSize reportedSize = loaded.originalSize.isValid() ? loaded.originalSize : image.size();
 
     m_sourceImage = image;
     m_sourcePath = info.absoluteFilePath();
@@ -510,8 +513,8 @@ bool MainWindow::loadImageFile(const QString &path)
 
     statusBar()->showMessage(tr("Loaded %1 (%2 \u00d7 %3). The preview updates as you adjust settings.")
                                  .arg(info.fileName())
-                                 .arg(image.width())
-                                 .arg(image.height()),
+                                 .arg(reportedSize.width())
+                                 .arg(reportedSize.height()),
                              8000);
     return true;
 }
