@@ -72,9 +72,16 @@ bool PreviewController::sameLayoutSettings(const OutputSettings &a, const Output
     return a.paper == b.paper && a.orientation == b.orientation && a.lineWidthMm == b.lineWidthMm;
 }
 
+void PreviewController::setDraftPreviewEnabled(bool enabled)
+{
+    m_draftPreviewEnabled = enabled;
+}
+
 AlgorithmSettings PreviewController::draftAlgorithm(const AlgorithmSettings &algorithm) const
 {
     AlgorithmSettings draft = algorithm;
+    if (!m_draftPreviewEnabled)
+        return draft;
     draft.workingSize = std::min(algorithm.workingSize, m_draftWorkingSize);
     return draft;
 }

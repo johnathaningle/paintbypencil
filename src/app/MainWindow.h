@@ -2,6 +2,7 @@
 
 #include "app/AppSettings.h"
 #include "app/PreviewController.h"
+#include "app/PreviewFidelity.h"
 
 #include <QImage>
 #include <QMainWindow>
@@ -47,6 +48,7 @@ private:
     void applyStyles();
     void applySettingsToControls();
     void applyModeUi();
+    void updateFidelityUi();
     void connectControls();
     void syncSettingsFromControls();
     void onUserSettingsChanged();
@@ -64,6 +66,7 @@ private:
     void showAbout();
 
     [[nodiscard]] QString defaultOutputPath() const;
+    [[nodiscard]] AlgorithmSettings effectiveAlgorithm() const;
 
     AppSettings m_settings;
     QImage m_sourceImage;
@@ -85,6 +88,7 @@ private:
     QAction *m_aboutAction = nullptr;
 
     QComboBox *m_segmentationMode = nullptr;
+    QLabel *m_workingSizeLabel = nullptr;
     QSpinBox *m_workingSize = nullptr;
     QSpinBox *m_colorClusters = nullptr;
     QDoubleSpinBox *m_colorSmoothing = nullptr;

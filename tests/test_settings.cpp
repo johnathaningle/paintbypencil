@@ -49,6 +49,7 @@ void SettingsTests::missingFileGivesDefaults()
     QCOMPARE(settings.output.orientation, defaults.output.orientation);
     QCOMPARE(settings.output.includeReference, defaults.output.includeReference);
     QCOMPARE(settings.ui.previewMode, QStringLiteral("reference"));
+    QCOMPARE(settings.ui.previewFidelity, QStringLiteral("default"));
     QVERIFY(settings.ui.lastInputDir.isEmpty());
 }
 
@@ -79,6 +80,7 @@ void SettingsTests::saveAndLoadRoundTrip()
     original.ui.lastInputDir = dir.filePath(QStringLiteral("inputs"));
     original.ui.lastOutputDir = dir.filePath(QStringLiteral("outputs"));
     original.ui.previewMode = QStringLiteral("reference");
+    original.ui.previewFidelity = QStringLiteral("draft");
     original.ui.windowGeometry = QByteArray("geometry-bytes");
 
     QString error;
@@ -95,6 +97,7 @@ void SettingsTests::saveAndLoadRoundTrip()
     QVERIFY(text.contains(QStringLiteral("color_smoothing_px=1.5")));
     QVERIFY(text.contains(QStringLiteral("shade_levels=9")));
     QVERIFY(text.contains(QStringLiteral("antialias_px=0.6")));
+    QVERIFY(text.contains(QStringLiteral("preview_fidelity=draft")));
     QVERIFY(text.contains(QStringLiteral("open_after_generate=false")));
     QVERIFY(text.contains(QStringLiteral("schema=2")));
 
@@ -120,6 +123,7 @@ void SettingsTests::saveAndLoadRoundTrip()
     QCOMPARE(loaded.ui.lastInputDir, original.ui.lastInputDir);
     QCOMPARE(loaded.ui.lastOutputDir, original.ui.lastOutputDir);
     QCOMPARE(loaded.ui.previewMode, QStringLiteral("reference"));
+    QCOMPARE(loaded.ui.previewFidelity, QStringLiteral("draft"));
     QCOMPARE(loaded.ui.windowGeometry, original.ui.windowGeometry);
 }
 
@@ -154,6 +158,7 @@ open_after_generate=0
 [ui]
 last_input_dir=/tmp/example
 preview_mode=sideways
+preview_fidelity=ultra
 )");
     file.close();
 
@@ -179,6 +184,7 @@ preview_mode=sideways
     QCOMPARE(settings.output.openAfterGenerate, false);
     QCOMPARE(settings.ui.lastInputDir, QStringLiteral("/tmp/example"));
     QCOMPARE(settings.ui.previewMode, QStringLiteral("reference"));
+    QCOMPARE(settings.ui.previewFidelity, QStringLiteral("default"));
 }
 
 void SettingsTests::unknownKeysSurviveSave()

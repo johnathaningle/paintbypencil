@@ -105,6 +105,9 @@ MainWindow::MainWindow(QWidget *parent)
     applyStyles();
 
     m_previewController = new PreviewController(this);
+    // The fidelity combo explicitly chooses Draft (<=900 px) or Default Fidelity (working
+    // size), so run a single preview pass instead of flashing an automatic draft first.
+    m_previewController->setDraftPreviewEnabled(false);
     connect(m_previewController, &PreviewController::previewCleared, this,
             [this]() { m_previewPane->clearSheetScene(); });
     connect(m_previewController, &PreviewController::previewUpdated, this,
@@ -120,6 +123,19 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_previewController, &PreviewController::exportFinished, this, &MainWindow::onExportFinished);
 
     m_previewPane->setViewMode(previewModeFromName(m_settings.ui.previewMode));
+    m_previewPane->setFidelity(previewFidelityFromName(m_settings.ui.previewFidelity));
+    updateFidelityUi();
+    connect(m_previewPane, &PreviewPane::fidelityChanged, this, [this](PreviewFidelity fidelity) {
+        m_settings.ui.previewFidelity = previewFidelityName(fidelity);
+        updateFidelityUi();
+        m_previewController->setSettings(effectiveAlgorithm(), m_settings.output);
+        scheduleSave();
+        statusBar()->showMessage(
+            fidelity == PreviewFidelity::Draft
+                ? tr("Draft fidelity: preview and export are capped at 900 px.")
+                : tr("Default Fidelity: using the selected working size."),
+            5000);
+    });
     connect(m_previewPane, &PreviewPane::fileDropped, this, [this](const QString &path) {
         if (!m_busy)
             loadImageFile(path);
@@ -137,7 +153,7 @@ MainWindow::MainWindow(QWidget *parent)
         m_settings.algorithm.focusWidth = rect.width();
         m_settings.algorithm.focusHeight = rect.height();
         validate(m_settings.algorithm);
-        m_previewController->setSettings(m_settings.algorithm, m_settings.output);
+        m_previewController->setSettings(effectiveAlgorithm(), m_settings.output);
         statusBar()->showMessage(tr("Focus area set. Details inside it keep finer regions and thinner shapes."), 6000);
     });
     connect(m_previewPane, &PreviewPane::focusCleared, this, [this]() {
@@ -145,13 +161,13 @@ MainWindow::MainWindow(QWidget *parent)
         m_settings.algorithm.focusY = 0.0;
         m_settings.algorithm.focusWidth = 0.0;
         m_settings.algorithm.focusHeight = 0.0;
-        m_previewController->setSettings(m_settings.algorithm, m_settings.output);
+        m_previewController->setSettings(effectiveAlgorithm(), m_settings.output);
         statusBar()->showMessage(tr("Focus area cleared."), 4000);
     });
 
     applySettingsToControls();
     connectControls();
-    m_previewController->setSettings(m_settings.algorithm, m_settings.output);
+    m_previewController->setSettings(effectiveAlgorithm(), m_settings.output);
 
     if (!m_settings.ui.windowGeometry.isEmpty())
         restoreGeometry(m_settings.ui.windowGeometry);
@@ -194,6 +210,7 @@ void MainWindow::buildUi()
     m_aboutAction = ui.actionAbout;
 
     m_segmentationMode = ui.segmentationMode;
+    m_workingSizeLabel = ui.labelWorkingSize;
     m_workingSize = ui.workingSize;
     m_colorClusters = ui.colorClusters;
     m_colorSmoothing = ui.colorSmoothing;
@@ -273,6 +290,22 @@ void MainWindow::applyStyles()
     )"));
 }
 
+AlgorithmSettings MainWindow::effectiveAlgorithm() const
+{
+    return applyPreviewFidelity(m_settings.algorithm,
+                                previewFidelityFromName(m_settings.ui.previewFidelity));
+}
+
+void MainWindow::updateFidelityUi()
+{
+    const bool draft = previewFidelityFromName(m_settings.ui.previewFidelity) == PreviewFidelity::Draft;
+    if (m_workingSize) {
+        m_workingSize->setEnabled(!draft);
+        if (m_workingSizeLabel)
+            m_workingSizeLabel->setEnabled(!draft);
+    }
+}
+
 void MainWindow::applySettingsToControls()
 {
     m_applyingControls = true;
@@ -323,7 +356,7 @@ void MainWindow::connectControls()
         if (m_applyingControls)
             return;
         syncSettingsFromControls();
-        m_previewController->setSettings(m_settings.algorithm, m_settings.output);
+        m_previewController->setSettings(effectiveAlgorithm(), m_settings.output);
         onUserSettingsChanged();
     };
 
@@ -503,7 +536,7 @@ bool MainWindow::loadImageFile(const QString &path)
     }
     m_previewPane->setSourceImage(preview, info.fileName());
     applyModeUi(); // enables the focus tool for Color shapes now that an image is loaded
-    m_previewController->setSettings(m_settings.algorithm, m_settings.output);
+    m_previewController->setSettings(effectiveAlgorithm(), m_settings.output);
     m_previewController->setSource(image);
 
     m_settings.ui.lastInputDir = info.absolutePath();
@@ -562,11 +595,12 @@ void MainWindow::requestGenerate()
     scheduleSave();
 
     const QString title = QFileInfo(m_sourcePath).fileName();
-    const QString details = settingsDetails(m_settings.algorithm, m_settings.output);
+    const AlgorithmSettings activeAlgorithm = effectiveAlgorithm();
+    const QString details = settingsDetails(activeAlgorithm, m_settings.output);
 
     setBusy(true);
     statusBar()->showMessage(tr("Generating worksheet\u2026"));
-    m_previewController->setSettings(m_settings.algorithm, m_settings.output);
+    m_previewController->setSettings(effectiveAlgorithm(), m_settings.output);
     if (!m_previewController->requestExport(title, details)) {
         m_pendingOutputPath.clear();
         setBusy(false);
@@ -629,10 +663,13 @@ void MainWindow::restoreDefaults()
         return;
     m_settings.algorithm = AlgorithmSettings{};
     m_settings.output = OutputSettings{};
+    m_settings.ui.previewFidelity = QStringLiteral("default");
+    m_previewPane->setFidelity(PreviewFidelity::Default);
+    updateFidelityUi();
     m_previewPane->setFocusEditingEnabled(false);
     m_previewPane->setFocusRect(QRectF());
     applySettingsToControls();
-    m_previewController->setSettings(m_settings.algorithm, m_settings.output);
+    m_previewController->setSettings(effectiveAlgorithm(), m_settings.output);
     scheduleSave();
     statusBar()->showMessage(tr("Segmentation and output settings restored to defaults."), 6000);
 }

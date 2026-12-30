@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/PreviewFidelity.h"
 #include "core/SheetLayout.h"
 
 #include <QImage>
@@ -11,6 +12,7 @@
 #include <memory>
 
 class QButtonGroup;
+class QComboBox;
 class QDragEnterEvent;
 class QDragLeaveEvent;
 class QDropEvent;
@@ -125,8 +127,10 @@ public:
     void setViewMode(PreviewMode mode);
     void setFocusRect(const QRectF &normalizedRect);
     void setFocusEditingEnabled(bool enabled);
+    void setFidelity(PreviewFidelity fidelity);
 
     [[nodiscard]] PreviewMode viewMode() const { return m_canvas->viewMode(); }
+    [[nodiscard]] PreviewFidelity fidelity() const;
     [[nodiscard]] PreviewCanvas *canvas() const { return m_canvas; }
     [[nodiscard]] QRectF focusRect() const { return m_focusRect; }
     [[nodiscard]] bool isFocusEditingEnabled() const { return m_focusEditingEnabled; }
@@ -136,6 +140,7 @@ signals:
     void viewModeChanged(PreviewMode mode);
     void focusChanged(const QRectF &normalizedRect);
     void focusCleared();
+    void fidelityChanged(PreviewFidelity fidelity);
 
 private:
     void updateStatus();
@@ -150,6 +155,7 @@ private:
     QPushButton *m_referenceButton = nullptr;
     QPushButton *m_focusButton = nullptr;
     QPushButton *m_clearFocusButton = nullptr;
+    QComboBox *m_fidelityCombo = nullptr;
     QLabel *m_statusLabel = nullptr;
 
     bool m_hasImage = false;

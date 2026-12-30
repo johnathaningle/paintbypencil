@@ -11,6 +11,7 @@ struct UiSettings {
     QString lastInputDir;
     QString lastOutputDir;
     QString previewMode = QStringLiteral("reference");  // "source" | "worksheet" | "reference"
+    QString previewFidelity = QStringLiteral("default"); // "draft" | "default"
     QByteArray windowGeometry;
 };
 

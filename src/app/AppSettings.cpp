@@ -111,6 +111,7 @@ bool loadAppSettings(const QString &path, AppSettings &settings, QString *error)
     ui.lastInputDir = readString(file, "last_input_dir", ui.lastInputDir);
     ui.lastOutputDir = readString(file, "last_output_dir", ui.lastOutputDir);
     ui.previewMode = readString(file, "preview_mode", ui.previewMode);
+    ui.previewFidelity = readString(file, "preview_fidelity", ui.previewFidelity);
     ui.windowGeometry = file.value(QStringLiteral("window_geometry")).toByteArray();
     file.endGroup();
 
@@ -120,6 +121,8 @@ bool loadAppSettings(const QString &path, AppSettings &settings, QString *error)
         && ui.previewMode != QLatin1String("reference")) {
         ui.previewMode = QStringLiteral("reference");
     }
+    if (ui.previewFidelity != QLatin1String("draft") && ui.previewFidelity != QLatin1String("default"))
+        ui.previewFidelity = QStringLiteral("default");
 
     if (file.status() != QSettings::NoError) {
         if (error)
@@ -145,6 +148,8 @@ bool saveAppSettings(const QString &path, const AppSettings &settings, QString *
         && copy.ui.previewMode != QLatin1String("reference")) {
         copy.ui.previewMode = QStringLiteral("reference");
     }
+    if (copy.ui.previewFidelity != QLatin1String("draft") && copy.ui.previewFidelity != QLatin1String("default"))
+        copy.ui.previewFidelity = QStringLiteral("default");
 
     QSettings file(path, QSettings::IniFormat);
     file.beginGroup(QStringLiteral("meta"));
@@ -178,6 +183,7 @@ bool saveAppSettings(const QString &path, const AppSettings &settings, QString *
     file.setValue(QStringLiteral("last_input_dir"), copy.ui.lastInputDir);
     file.setValue(QStringLiteral("last_output_dir"), copy.ui.lastOutputDir);
     file.setValue(QStringLiteral("preview_mode"), copy.ui.previewMode);
+    file.setValue(QStringLiteral("preview_fidelity"), copy.ui.previewFidelity);
     file.setValue(QStringLiteral("window_geometry"), copy.ui.windowGeometry);
     file.endGroup();
 

@@ -2,6 +2,7 @@
 #include "core/Pipeline.h"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QLabel>
@@ -87,6 +88,7 @@ private slots:
     void paneTracksSourceModesAndSheetScene();
     void paneRendersAllPreviewModesOffscreen();
     void focusToolEmitsNormalizedRectangleAndClears();
+    void paneExposesFidelityCombo();
 };
 
 void UiTests::canvasAcceptsLocalFileAndPaneForwardsPath()
@@ -279,6 +281,33 @@ void UiTests::focusToolEmitsNormalizedRectangleAndClears()
     QVERIFY(!clearButton->isEnabled());
 
     pane.hide();
+}
+
+void UiTests::paneExposesFidelityCombo()
+{
+    PreviewPane pane;
+    auto *combo = pane.findChild<QComboBox *>(QStringLiteral("fidelityCombo"));
+    QVERIFY(combo != nullptr);
+    QVERIFY(combo->findText(QStringLiteral("Draft")) >= 0);
+    QVERIFY(combo->findText(QStringLiteral("Default Fidelity")) >= 0);
+    QCOMPARE(pane.fidelity(), PreviewFidelity::Default);
+
+    bool changed = false;
+    PreviewFidelity seen = PreviewFidelity::Default;
+    QObject::connect(&pane, &PreviewPane::fidelityChanged, &pane, [&](PreviewFidelity fidelity) {
+        changed = true;
+        seen = fidelity;
+    });
+
+    pane.setFidelity(PreviewFidelity::Draft);
+    QCOMPARE(pane.fidelity(), PreviewFidelity::Draft);
+    QCOMPARE(combo->currentText(), QStringLiteral("Draft"));
+    QVERIFY(!changed); // programmatic updates must not emit feedback signals
+
+    combo->setCurrentIndex(combo->findText(QStringLiteral("Default Fidelity")));
+    QVERIFY(changed);
+    QCOMPARE(seen, PreviewFidelity::Default);
+    QCOMPARE(pane.fidelity(), PreviewFidelity::Default);
 }
 
 QTEST_MAIN(UiTests)

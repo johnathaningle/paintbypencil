@@ -130,6 +130,7 @@ private slots:
     void exportUsesFullSettingsAndPreviewResumes();
     void sourceChangeResetsPreviewState();
     void stopAndWaitCancelsPendingPreviewWork();
+    void explicitFidelityRunsSinglePass();
 };
 
 void PreviewControllerTests::draftThenRefinedForNewSource()
@@ -581,6 +582,25 @@ void PreviewControllerTests::stopAndWaitCancelsPendingPreviewWork()
     QVERIFY(recorder.updates.empty());
     QVERIFY(recorder.exports == 0);
     QVERIFY(!controller.isPreviewBusy());
+}
+
+void PreviewControllerTests::explicitFidelityRunsSinglePass()
+{
+    Recorder recorder;
+    PreviewController controller(nullptr, PreviewController::Timings{10, 35, 400});
+    controller.setDraftPreviewEnabled(false);
+    QVERIFY(!controller.draftPreviewEnabled());
+    attach(controller, recorder);
+    AlgorithmSettings alg = makeAlgorithm();
+    alg.workingSize = 500;
+    controller.setSettings(alg, OutputSettings{});
+    controller.setSource(makeTestImage(480, 320));
+
+    QTRY_VERIFY_WITH_TIMEOUT(!recorder.updates.empty() && recorder.updates.back().refined
+                                 && !controller.isPreviewBusy(),
+                             5000);
+    QCOMPARE(recorder.updates.size(), static_cast<std::size_t>(1));
+    QCOMPARE(recorder.updates.front().scene->document->width, 480); // full working size, no draft
 }
 
 QTEST_GUILESS_MAIN(PreviewControllerTests)

@@ -37,6 +37,12 @@ public:
     void clearSource();
     void setSettings(const AlgorithmSettings &algorithm, const OutputSettings &output);
 
+    // When disabled, preview jobs run once at the requested working size instead of first
+    // emitting a reduced-resolution draft pass. The app's fidelity combo uses this so Draft
+    // vs Default Fidelity is an explicit single-pass choice.
+    void setDraftPreviewEnabled(bool enabled);
+    [[nodiscard]] bool draftPreviewEnabled() const { return m_draftPreviewEnabled; }
+
     // Queue an HTML export for the current source/settings. Emits exportFinished() when done.
     // Returns false if there is no source or another export is already active.
     bool requestExport(const QString &title, const QString &detailsText = QString());
@@ -137,6 +143,7 @@ private:
     bool m_draftDue = false;
     bool m_refineDue = false;
 
+    bool m_draftPreviewEnabled = true;
     bool m_jobRunning = false;
     JobRequest m_runningJob;
     bool m_exportActive = false;

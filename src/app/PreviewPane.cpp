@@ -4,6 +4,7 @@
 
 #include <QApplication>
 #include <QButtonGroup>
+#include <QComboBox>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
 #include <QDropEvent>
@@ -728,8 +729,13 @@ PreviewPane::PreviewPane(QWidget *parent)
     m_referenceButton = ui.referenceButton;
     m_focusButton = ui.focusButton;
     m_clearFocusButton = ui.toolButton;
+    m_fidelityCombo = ui.fidelityCombo;
     m_statusLabel = ui.previewStatus;
     m_canvas = ui.canvas;
+
+    m_fidelityCombo->setItemData(0, QStringLiteral("draft"));
+    m_fidelityCombo->setItemData(1, QStringLiteral("default"));
+    m_fidelityCombo->setCurrentIndex(1);
 
     // Preserve the shared style-sheet object names used by the preview toolbar buttons.
     m_sourceButton->setObjectName(QStringLiteral("modeButton"));
@@ -757,6 +763,9 @@ PreviewPane::PreviewPane(QWidget *parent)
         emit viewModeChanged(mode);
     });
     connect(m_canvas, &PreviewCanvas::fileDropped, this, &PreviewPane::fileDropped);
+    connect(m_fidelityCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
+        emit fidelityChanged(fidelity());
+    });
     connect(m_focusButton, &QPushButton::toggled, this, [this](bool checked) {
         if (checked && (!m_focusEditingEnabled || !m_hasImage)) {
             const QSignalBlocker blocker(m_focusButton);
@@ -796,6 +805,24 @@ PreviewPane::PreviewPane(QWidget *parent)
     updateModeButtons();
     updateFocusUi();
     updateStatus();
+}
+
+PreviewFidelity PreviewPane::fidelity() const
+{
+    if (!m_fidelityCombo)
+        return PreviewFidelity::Default;
+    return previewFidelityFromName(m_fidelityCombo->currentData().toString());
+}
+
+void PreviewPane::setFidelity(PreviewFidelity fidelity)
+{
+    if (!m_fidelityCombo)
+        return;
+    const int index = m_fidelityCombo->findData(previewFidelityName(fidelity));
+    if (index < 0 || m_fidelityCombo->currentIndex() == index)
+        return;
+    const QSignalBlocker blocker(m_fidelityCombo);
+    m_fidelityCombo->setCurrentIndex(index);
 }
 
 void PreviewPane::updateModeButtons()
@@ -842,8 +869,13 @@ void PreviewPane::updateStatus()
         text = tr("Updating preview\u2026");
         tooltip = tr("Refreshing the preview. The last result stays visible until the new one is ready.");
     } else if (m_refined) {
-        text = tr("Refined preview");
-        tooltip = tr("Matches the generated worksheet at the selected settings.");
+        if (fidelity() == PreviewFidelity::Draft) {
+            text = tr("Draft fidelity preview");
+            tooltip = tr("Matches the generated worksheet at Draft fidelity (capped at 900 px).");
+        } else {
+            text = tr("Refined preview");
+            tooltip = tr("Matches the generated worksheet at the selected settings.");
+        }
     } else {
         text = tr("Draft preview");
         tooltip = tr("Fast preview at reduced detail; a refined pass follows once settings stop changing.");

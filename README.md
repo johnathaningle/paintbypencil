@@ -43,7 +43,7 @@ For a debug build, use `--preset debug`.
    - **Tone bands (legacy)** is the original luminance-only pipeline.
 3. Adjust the settings. The live preview updates automatically and offers three views: **Source**, **Worksheet** (numbered outlines), and **Reference** (filled greyscale likeness).
 4. New settings open on **Reference**, so loading an image immediately shows the greyscale result. Source and Worksheet are one click away, and the chosen view is remembered.
-5. While settings are changing, the previous preview stays visible while the new preview is prepared. Once settings settle, a full-resolution **Refined preview** replaces it and matches what export will produce, so changing settings such as the focus area produces a single stable update instead of flashing an intermediate draft.
+5. Pick **Draft** or **Default Fidelity** in the preview toolbar. **Draft** caps preview and export at 900 px for a faster, smoother result (Working size is disabled while Draft is selected); **Default Fidelity** uses the selected Working size. The previous preview stays visible while the next single-pass preview is prepared, so changes do not flash through an extra draft update before settling.
 6. Choose **Generate HTML…** (`Ctrl+G`), pick a destination, and open the result in a browser. Export always uses the current full settings and never depends on whether the refined preview has finished.
 7. Print from the browser. Page 1 is the worksheet and page 2 is the shaded reference. Disable **Include shaded reference page** for a one-page print.
 
@@ -60,7 +60,8 @@ All controls map directly to keys in the INI file.
 | Control | INI key | Default | Range / notes |
 |---|---|---|---|
 | Mode | `segmentation_mode` | `color` | `color` = Color shapes, `tone` = Tone bands |
-| Working size | `working_size` | 1600 px | 400–3000 px; longest side used for segmentation |
+| Working size | `working_size` | 1600 px | 400–3000 px; longest side used for segmentation; disabled when Fidelity is Draft |
+| Fidelity | `preview_fidelity` | default | `draft` caps preview and export at 900 px; `default` uses Working size |
 | Color detail | `color_clusters` | 16 | 6–32 palette groups for Color shapes (plus half as many local groups in an auto-detected detailed skin zone); higher = more color detail and more regions |
 | Edge smoothing | `color_smoothing_px` | 2.0 px | 0–4 px edge-preserving Lab filter for Color shapes |
 | Pre-blur | `blur_sigma` | 1.0 px | 0–4 px Gaussian blur; Tone bands only |
@@ -122,10 +123,11 @@ open_after_generate=true
 last_input_dir=/home/me/Pictures
 last_output_dir=/home/me/Documents
 preview_mode=reference
+preview_fidelity=default
 window_geometry=@ByteArray(...)
 ```
 
-Missing or malformed values fall back to defaults, out-of-range values are clamped, and unknown keys (including keys from future versions) are preserved. The selected live-preview view is stored as `ui.preview_mode` (`source`, `worksheet`, or `reference`). Existing files without the new mode keys load the new Color shapes defaults. The focus rectangle is image-specific and intentionally not persisted.
+Missing or malformed values fall back to defaults, out-of-range values are clamped, and unknown keys (including keys from future versions) are preserved. The selected live-preview view is stored as `ui.preview_mode` (`source`, `worksheet`, or `reference`), and preview/export fidelity as `ui.preview_fidelity` (`draft` or `default`). Existing files without the new mode keys load the new Color shapes defaults. The focus rectangle is image-specific and intentionally not persisted.
 
 ## How it works
 
@@ -159,12 +161,13 @@ Shade numbers are **shade codes**, not unique region IDs: every region marked `3
 
 A single `PreviewController` owns the background worker shared by previews and exports:
 
-- For a newly loaded image, a fast draft pass at a longest side capped at 900 px appears first.
-- Once edits settle, a refined pass runs at the selected working size and replaces the draft.
-- After a preview is already visible, changing settings (such as the focus area) keeps the current preview on screen while the next pass runs; only the new refined result replaces it, avoiding a low-resolution draft flash.
+- The Fidelity combo chooses the segmentation resolution: **Draft** caps preview and export at 900 px, while **Default Fidelity** uses the selected Working size.
+- The app runs one preview pass at the chosen fidelity instead of showing a draft and then a refined update. The previous preview stays visible while the new result is prepared, so changing settings such as the focus area produces a single stable update.
+- **Draft** can look cleaner or smoother on noisy or low-quality photos because fewer pixels suppress grain and pixel-based smoothing/cleanup thresholds have more relative effect at 900 px. Because Draft also applies to export, the generated worksheet matches the Draft preview.
+- Internally `PreviewController` still supports an automatic draft-then-refined mode (covered by its tests); the app disables it with `setDraftPreviewEnabled(false)` so the Fidelity combo is an explicit, single-pass choice.
 - Only the newest request may update the UI; superseded results are discarded instead of queued.
 - Output-layout changes reuse the cached vector document. In Color shapes mode, both shape settings (mode, working size, color detail, edge smoothing, region size, boundary smoothing, antialiasing, focus rectangle) and tone settings (auto levels, contrast clip, gamma, shade levels) rerun segmentation because same-shade merging depends on the final tones.
-- Export takes priority, always runs at full resolution, and pauses preview work until it finishes.
+- Export takes priority, uses the active fidelity settings (Draft capped at 900 px or Default working size), and pauses preview work until it finishes.
 - Closing cancels pending preview work and waits for any in-flight worker.
 
 No preview job locks the settings or shows a busy cursor; only HTML export does.
@@ -228,6 +231,7 @@ Tone bands at 1600 px is roughly 0.3 s. The draft/refined scheduler exists so co
 - Color detail sets the coarse palette, with a local palette inside an auto-detected detailed skin zone. Very small, rare colors can still fall below the area/thickness cleanup; raising **Color detail** and lowering **Min region area** usually preserves more, at the cost of more regions to shade.
 - Pencil grades are suggestions only; paper, pressure, and sharpening change the actual tone. Use the reference page for target values.
 - The live preview renders the printable figure and legend natively, not the full HTML page. Browser font metrics and page chrome can differ slightly; the exported HTML remains the authority for exact print layout.
+- **Draft** fidelity can look smoother/cleaner than **Default Fidelity** on low-quality photos because the 900 px cap hides fine noise. Select Draft to keep that look in both the preview and exported worksheet, or raise **Edge smoothing** / **Edge antialiasing** in Default Fidelity.
 - In-flight preview jobs are superseded rather than interrupted. A refined pass at the maximum 3000 px working size can take a few seconds before the next draft appears if settings change immediately afterward.
 - The app has no preview zoom/pan, manual region merge/split, presets, undo, batch mode, or direct PDF export; use the browser's print-to-PDF feature.
 - Extremely noisy/dithered images with the minimum region area set to zero can create very large numbers of regions and consume significant memory. Lower the working size or raise the minimum region area for those images.
