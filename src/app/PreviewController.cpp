@@ -55,17 +55,15 @@ bool PreviewController::sameToneShapeAlgorithm(const AlgorithmSettings &a, const
            && a.boundaryTolerancePx == b.boundaryTolerancePx && a.antialiasPx == b.antialiasPx;
 }
 
-bool PreviewController::sameToneSettings(const AlgorithmSettings &a, const AlgorithmSettings &b)
-{
-    return a.autoLevels == b.autoLevels && a.contrastClipPercent == b.contrastClipPercent
-           && a.gamma == b.gamma && a.shadeLevels == b.shadeLevels;
-}
-
 bool PreviewController::sameColorShapeSettings(const AlgorithmSettings &a, const AlgorithmSettings &b)
 {
+    // Tone settings are part of color-mode geometry because adjacent regions with the same
+    // final pencil shade are merged into one segment before vectorization.
     return a.colorClusters == b.colorClusters && a.colorSmoothingPx == b.colorSmoothingPx
            && a.minRegionPercent == b.minRegionPercent && a.boundaryTolerancePx == b.boundaryTolerancePx
-           && a.antialiasPx == b.antialiasPx && a.focusX == b.focusX && a.focusY == b.focusY
+           && a.antialiasPx == b.antialiasPx && a.autoLevels == b.autoLevels
+           && a.contrastClipPercent == b.contrastClipPercent && a.gamma == b.gamma
+           && a.shadeLevels == b.shadeLevels && a.focusX == b.focusX && a.focusY == b.focusY
            && a.focusWidth == b.focusWidth && a.focusHeight == b.focusHeight;
 }
 
@@ -106,15 +104,6 @@ bool PreviewController::cacheMatchesCurrentShapes() const
     const bool workingSizeOk = cached.workingSize == m_algorithm.workingSize
                                || cached.workingSize == draftAlgorithm(m_algorithm).workingSize;
     return workingSizeOk && sameColorShapeSettings(cached, m_algorithm);
-}
-
-bool PreviewController::cacheMatchesCurrentTones() const
-{
-    if (!m_cache)
-        return false;
-    if (m_cache->effectiveAlgorithm.segmentationMode != QLatin1String("color"))
-        return true; // tone settings are part of cached geometry in Tone bands mode
-    return sameToneSettings(m_cache->effectiveAlgorithm, m_algorithm);
 }
 
 bool PreviewController::cacheIsExactForCurrent() const
@@ -206,20 +195,6 @@ bool PreviewController::applyCachedPreview()
 {
     if (!cacheMatchesCurrentShapes())
         return false;
-
-    if (!cacheMatchesCurrentTones()) {
-        if (m_cache->effectiveAlgorithm.segmentationMode != QLatin1String("color"))
-            return false;
-        // Color geometry is independent of pencil tones: copy the cached document so the
-        // previously displayed scene keeps its immutable shades, then retone the copy.
-        auto retoned = std::make_shared<VectorDocument>(*m_cache->document);
-        applyColorTones(*retoned, m_algorithm);
-        m_cache->document = std::move(retoned);
-        m_cache->effectiveAlgorithm.autoLevels = m_algorithm.autoLevels;
-        m_cache->effectiveAlgorithm.contrastClipPercent = m_algorithm.contrastClipPercent;
-        m_cache->effectiveAlgorithm.gamma = m_algorithm.gamma;
-        m_cache->effectiveAlgorithm.shadeLevels = m_algorithm.shadeLevels;
-    }
 
     const bool exact = cacheIsExactForCurrent();
     auto scene = std::make_shared<SheetScene>();
