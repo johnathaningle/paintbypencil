@@ -123,19 +123,6 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_previewController, &PreviewController::exportFinished, this, &MainWindow::onExportFinished);
 
     m_previewPane->setViewMode(previewModeFromName(m_settings.ui.previewMode));
-    m_previewPane->setFidelity(previewFidelityFromName(m_settings.ui.previewFidelity));
-    updateFidelityUi();
-    connect(m_previewPane, &PreviewPane::fidelityChanged, this, [this](PreviewFidelity fidelity) {
-        m_settings.ui.previewFidelity = previewFidelityName(fidelity);
-        updateFidelityUi();
-        m_previewController->setSettings(effectiveAlgorithm(), m_settings.output);
-        scheduleSave();
-        statusBar()->showMessage(
-            fidelity == PreviewFidelity::Draft
-                ? tr("Draft fidelity: preview and export are capped at 900 px.")
-                : tr("Default Fidelity: using the selected working size."),
-            5000);
-    });
     connect(m_previewPane, &PreviewPane::fileDropped, this, [this](const QString &path) {
         if (!m_busy)
             loadImageFile(path);
@@ -210,6 +197,7 @@ void MainWindow::buildUi()
     m_aboutAction = ui.actionAbout;
 
     m_segmentationMode = ui.segmentationMode;
+    m_fidelity = ui.fidelityCombo;
     m_workingSizeLabel = ui.labelWorkingSize;
     m_workingSize = ui.workingSize;
     m_colorClusters = ui.colorClusters;
@@ -235,6 +223,8 @@ void MainWindow::buildUi()
     // values to the items populated in the .ui file.
     m_segmentationMode->setItemData(0, QStringLiteral("color"));
     m_segmentationMode->setItemData(1, QStringLiteral("tone"));
+    m_fidelity->setItemData(0, QStringLiteral("draft"));
+    m_fidelity->setItemData(1, QStringLiteral("default"));
     m_paper->setItemData(0, QStringLiteral("a4"));
     m_paper->setItemData(1, QStringLiteral("letter"));
     m_orientation->setItemData(0, QStringLiteral("auto"));
@@ -262,6 +252,12 @@ void MainWindow::applyStyles()
         QLabel#brandTitle { font-size: 18pt; font-weight: 650; color: #232725; }
         QLabel#brandSubtitle { color: #626864; line-height: 1.3; }
         QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }
+        QTabWidget::pane { border: none; background: transparent; }
+        QTabWidget > QWidget > QWidget { background: transparent; }
+        QTabBar::tab { background: transparent; color: #4e5651; padding: 6px 12px; border: none;
+                        border-bottom: 2px solid transparent; }
+        QTabBar::tab:selected { color: #2f6f5e; border-bottom: 2px solid #2f6f5e; font-weight: 600; }
+        QTabBar::tab:hover { color: #232725; }
         QGroupBox { font-weight: 600; color: #2b302e; border: 1px solid #d7d9d5; border-radius: 8px;
                     margin-top: 9px; padding-top: 4px; background: #ffffff; }
         QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #2f6f5e; }
@@ -312,6 +308,9 @@ void MainWindow::applySettingsToControls()
 
     const int modeIndex = m_segmentationMode->findData(m_settings.algorithm.segmentationMode);
     m_segmentationMode->setCurrentIndex(modeIndex >= 0 ? modeIndex : 0);
+    const int fidelityIndex = m_fidelity->findData(m_settings.ui.previewFidelity);
+    m_fidelity->setCurrentIndex(fidelityIndex >= 0 ? fidelityIndex : 1);
+    updateFidelityUi();
     m_workingSize->setValue(m_settings.algorithm.workingSize);
     m_colorClusters->setValue(m_settings.algorithm.colorClusters);
     m_colorSmoothing->setValue(m_settings.algorithm.colorSmoothingPx);
@@ -365,6 +364,20 @@ void MainWindow::connectControls()
                 applyModeUi();
                 onChanged();
             });
+    connect(m_fidelity, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
+        if (m_applyingControls)
+            return;
+        const PreviewFidelity fidelity = previewFidelityFromName(m_fidelity->currentData().toString());
+        m_settings.ui.previewFidelity = previewFidelityName(fidelity);
+        updateFidelityUi();
+        m_previewController->setSettings(effectiveAlgorithm(), m_settings.output);
+        scheduleSave();
+        statusBar()->showMessage(
+            fidelity == PreviewFidelity::Draft
+                ? tr("Draft fidelity: preview and export are capped at 900 px.")
+                : tr("Default Fidelity: using the selected working size."),
+            5000);
+    });
     connect(m_workingSize, qOverload<int>(&QSpinBox::valueChanged), this,
             [onChanged](int) { onChanged(); });
     connect(m_colorClusters, qOverload<int>(&QSpinBox::valueChanged), this,
@@ -664,8 +677,6 @@ void MainWindow::restoreDefaults()
     m_settings.algorithm = AlgorithmSettings{};
     m_settings.output = OutputSettings{};
     m_settings.ui.previewFidelity = QStringLiteral("default");
-    m_previewPane->setFidelity(PreviewFidelity::Default);
-    updateFidelityUi();
     m_previewPane->setFocusEditingEnabled(false);
     m_previewPane->setFocusRect(QRectF());
     applySettingsToControls();

@@ -88,6 +88,7 @@ private:
     QAction *m_aboutAction = nullptr;
 
     QComboBox *m_segmentationMode = nullptr;
+    QComboBox *m_fidelity = nullptr;
     QLabel *m_workingSizeLabel = nullptr;
     QSpinBox *m_workingSize = nullptr;
     QSpinBox *m_colorClusters = nullptr;

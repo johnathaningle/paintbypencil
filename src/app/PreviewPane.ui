@@ -141,32 +141,6 @@
        </widget>
       </item>
       <item>
-       <widget class="QComboBox" name="fidelityCombo">
-        <property name="minimumSize">
-         <size>
-          <width>132</width>
-          <height>0</height>
-         </size>
-        </property>
-        <property name="toolTip">
-         <string>Draft caps preview and export at 900 px for a faster, smoother look; Default Fidelity uses the selected working size.</string>
-        </property>
-        <property name="accessibleName">
-         <string>Fidelity</string>
-        </property>
-        <item>
-         <property name="text">
-          <string>Draft</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>Default Fidelity</string>
-         </property>
-        </item>
-       </widget>
-      </item>
-      <item>
        <widget class="QLabel" name="previewStatus">
         <property name="sizePolicy">
          <sizepolicy hsizetype="Fixed" vsizetype="Preferred">
@@ -175,7 +149,7 @@
          </sizepolicy>
         </property>
         <property name="text">
-         <string/>
+         <string />
         </property>
         <property name="alignment">
          <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -186,7 +160,7 @@
     </widget>
    </item>
    <item>
-    <widget class="pencil::PreviewCanvas" name="canvas"/>
+    <widget class="pencil::PreviewCanvas" name="canvas" />
    </item>
   </layout>
  </widget>
@@ -198,6 +172,6 @@
    <container>0</container>
   </customwidget>
  </customwidgets>
- <resources/>
- <connections/>
+ <resources />
+ <connections />
 </ui>

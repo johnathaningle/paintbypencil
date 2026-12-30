@@ -43,7 +43,7 @@ For a debug build, use `--preset debug`.
    - **Tone bands (legacy)** is the original luminance-only pipeline.
 3. Adjust the settings. The live preview updates automatically and offers three views: **Source**, **Worksheet** (numbered outlines), and **Reference** (filled greyscale likeness).
 4. New settings open on **Reference**, so loading an image immediately shows the greyscale result. Source and Worksheet are one click away, and the chosen view is remembered.
-5. Pick **Draft** or **Default Fidelity** in the preview toolbar. **Draft** caps preview and export at 900 px for a faster, smoother result (Working size is disabled while Draft is selected); **Default Fidelity** uses the selected Working size. The previous preview stays visible while the next single-pass preview is prepared, so changes do not flash through an extra draft update before settling.
+5. Settings are grouped into **Basic** and **Advanced Options** tabs in the side panel. The Basic tab shows **Fidelity** (Draft or Default Fidelity) and **Shade levels** plus the print/output choices; mode, working size, color detail, smoothing, tone controls, cleanup, antialiasing, and outline width live under **Advanced Options**. **Draft** caps preview and export at 900 px for a faster, smoother result (Working size is disabled while Draft is selected); **Default Fidelity** uses the selected Working size. The previous preview stays visible while the next single-pass preview is prepared, so changes do not flash through an extra draft update before settling.
 6. Choose **Generate HTML…** (`Ctrl+G`), pick a destination, and open the result in a browser. Export always uses the current full settings and never depends on whether the refined preview has finished.
 7. Print from the browser. Page 1 is the worksheet and page 2 is the shaded reference. Disable **Include shaded reference page** for a one-page print.
 
@@ -55,7 +55,7 @@ If **Open in browser after generating** is enabled, the saved file opens automat
 
 ### Settings
 
-All controls map directly to keys in the INI file.
+All controls map directly to keys in the INI file. The **Basic** tab contains Fidelity, Shade levels, Paper, Orientation, Include shaded reference page, and Open in browser after generating; the remaining controls are under **Advanced Options**.
 
 | Control | INI key | Default | Range / notes |
 |---|---|---|---|
@@ -161,7 +161,7 @@ Shade numbers are **shade codes**, not unique region IDs: every region marked `3
 
 A single `PreviewController` owns the background worker shared by previews and exports:
 
-- The Fidelity combo chooses the segmentation resolution: **Draft** caps preview and export at 900 px, while **Default Fidelity** uses the selected Working size.
+- The Fidelity combo in the **Basic** settings tab chooses the segmentation resolution: **Draft** caps preview and export at 900 px, while **Default Fidelity** uses the selected Working size.
 - The app runs one preview pass at the chosen fidelity instead of showing a draft and then a refined update. The previous preview stays visible while the new result is prepared, so changing settings such as the focus area produces a single stable update.
 - **Draft** can look cleaner or smoother on noisy or low-quality photos because fewer pixels suppress grain and pixel-based smoothing/cleanup thresholds have more relative effect at 900 px. Because Draft also applies to export, the generated worksheet matches the Draft preview.
 - Internally `PreviewController` still supports an automatic draft-then-refined mode (covered by its tests); the app disables it with `setDraftPreviewEnabled(false)` so the Fidelity combo is an explicit, single-pass choice.
@@ -189,7 +189,7 @@ The test suite covers:
 - shared-chain vectorization, loops, holes, checkerboards, tolerance fallback, segmentation tiling, and subpixel anti-aliased boundary loops for staircase edges;
 - label placement and HTML structure, escaping, print dimensions, inline SVG well-formedness, determinism, locale independence, and shared preview/export layout decisions;
 - INI round-trips, invalid-value handling, non-finite inputs, preservation of unknown keys, segmentation-mode validation, and preview-mode persistence;
-- live-preview scheduling: draft/refined sequencing, small-source shortcuts, rapid-change coalescing, stale-result rejection, cached layout-only updates, color tone-only retoning without resegmenting, shape changes that do reanalyze (including edge antialiasing), focus changes that reanalyze, working-size growth reusing a draft then refining, Tone bands reanalysis, export priority and preview resumption, and source switching/cleanup;
+- live-preview scheduling: explicit single-pass fidelity mode, internal draft/refined sequencing, single refined UI updates after focus/settings changes once a preview is visible, small-source shortcuts, rapid-change coalescing, stale-result rejection, cached layout-only updates, color tone changes reanalyzing for same-shade merging, shape changes that do reanalyze (including edge antialiasing), focus changes that do reanalyze, working-size growth reusing a draft then refining, Tone bands reanalysis, export priority and preview resumption, and source switching/cleanup;
 - drag-and-drop acceptance/rejection, preview mode switching, status text, offscreen rendering of all three preview modes, and the focus tool (drag emits a normalized rectangle, Clear emits focusCleared, overlay renders, and the tool disables outside Color shapes mode).
 
 Generated HTML was printed to PDF with Chromium at A4 and Letter, portrait and landscape. The live preview was checked in the running app under Xvfb, including Color shapes on Reference and Worksheet views, dragging and clearing a focus rectangle over a portrait, instant retoning after changing shade levels, color-detail updates with draft/refined status, switching to Tone bands, export, and preview-mode persistence.
@@ -231,7 +231,7 @@ Tone bands at 1600 px is roughly 0.3 s. The draft/refined scheduler exists so co
 - Color detail sets the coarse palette, with a local palette inside an auto-detected detailed skin zone. Very small, rare colors can still fall below the area/thickness cleanup; raising **Color detail** and lowering **Min region area** usually preserves more, at the cost of more regions to shade.
 - Pencil grades are suggestions only; paper, pressure, and sharpening change the actual tone. Use the reference page for target values.
 - The live preview renders the printable figure and legend natively, not the full HTML page. Browser font metrics and page chrome can differ slightly; the exported HTML remains the authority for exact print layout.
-- **Draft** fidelity can look smoother/cleaner than **Default Fidelity** on low-quality photos because the 900 px cap hides fine noise. Select Draft to keep that look in both the preview and exported worksheet, or raise **Edge smoothing** / **Edge antialiasing** in Default Fidelity.
+- **Draft** fidelity can look smoother/cleaner than **Default Fidelity** on low-quality photos because the 900 px cap hides fine noise. Select Draft on the Basic tab to keep that look in both the preview and exported worksheet, or raise **Edge smoothing** / **Edge antialiasing** (Advanced Options) in Default Fidelity.
 - In-flight preview jobs are superseded rather than interrupted. A refined pass at the maximum 3000 px working size can take a few seconds before the next draft appears if settings change immediately afterward.
 - The app has no preview zoom/pan, manual region merge/split, presets, undo, batch mode, or direct PDF export; use the browser's print-to-PDF feature.
 - Extremely noisy/dithered images with the minimum region area set to zero can create very large numbers of regions and consume significant memory. Lower the working size or raise the minimum region area for those images.
