@@ -13,6 +13,7 @@
 namespace pencil {
 namespace {
 
+//Chore: Do we really need a helper for this?
 int readInt(QSettings &settings, const char *key, int fallback)
 {
     const QVariant value = settings.value(QLatin1String(key));
@@ -23,6 +24,7 @@ int readInt(QSettings &settings, const char *key, int fallback)
     return ok ? result : fallback;
 }
 
+//Chore: Do we really need a helper for this?
 double readDouble(QSettings &settings, const char *key, double fallback)
 {
     const QVariant value = settings.value(QLatin1String(key));
@@ -33,6 +35,7 @@ double readDouble(QSettings &settings, const char *key, double fallback)
     return ok && std::isfinite(result) ? result : fallback;
 }
 
+//Chore: Do we really need a helper for this?
 bool readBool(QSettings &settings, const char *key, bool fallback)
 {
     const QVariant value = settings.value(QLatin1String(key));
@@ -46,6 +49,7 @@ bool readBool(QSettings &settings, const char *key, bool fallback)
     return fallback;
 }
 
+//Chore: Do we really need a helper for this?
 QString readString(QSettings &settings, const char *key, const QString &fallback)
 {
     const QVariant value = settings.value(QLatin1String(key));
