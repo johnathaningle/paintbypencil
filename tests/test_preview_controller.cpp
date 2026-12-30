@@ -120,7 +120,7 @@ private slots:
     void rapidChangesCoalesceToLatestSettings();
     void settingsChangeDiscardsInFlightResult();
     void layoutOnlyChangesReuseVectorDocument();
-    void colorToneChangesRetoneCachedGeometry();
+    void colorToneChangesReanalyzeForShadeMerge();
     void colorBlurChangeDoesNotResegment();
     void colorShapeChangeReanalyzes();
     void focusChangeReanalyzesColorShapes();
@@ -130,6 +130,7 @@ private slots:
     void exportUsesFullSettingsAndPreviewResumes();
     void sourceChangeResetsPreviewState();
     void stopAndWaitCancelsPendingPreviewWork();
+    void explicitFidelityRunsSinglePass();
 };
 
 void PreviewControllerTests::draftThenRefinedForNewSource()
@@ -279,7 +280,7 @@ void PreviewControllerTests::layoutOnlyChangesReuseVectorDocument()
     QCOMPARE(lastScene(recorder)->layout.lineWidthMm, 0.3);
 }
 
-void PreviewControllerTests::colorToneChangesRetoneCachedGeometry()
+void PreviewControllerTests::colorToneChangesReanalyzeForShadeMerge()
 {
     Recorder recorder;
     PreviewController controller(nullptr, PreviewController::Timings{10, 35, 400});
@@ -292,9 +293,6 @@ void PreviewControllerTests::colorToneChangesRetoneCachedGeometry()
     const std::shared_ptr<const SheetScene> beforeScene = lastScene(recorder);
     const std::shared_ptr<const VectorDocument> beforeDocument = beforeScene->document;
     const std::size_t beforeCount = recorder.updates.size();
-    const std::size_t regionCount = beforeDocument->regions.size();
-    const std::size_t chainCount = beforeDocument->chains.size();
-    const std::vector<std::vector<LatticePoint>> firstLoops = beforeDocument->regions.front().loops;
     QCOMPARE(beforeDocument->shadeLevels, 5);
 
     alg.shadeLevels = 8;
@@ -302,20 +300,28 @@ void PreviewControllerTests::colorToneChangesRetoneCachedGeometry()
     alg.autoLevels = true;
     controller.setSettings(alg, OutputSettings{});
 
-    // Tone-only changes reuse the cached geometry synchronously and replace the immutable
-    // document with a retoned copy; the previously displayed scene stays unchanged.
-    QCOMPARE(recorder.updates.size(), beforeCount + 1);
-    QVERIFY(recorder.updates.back().refined);
-    QVERIFY(!controller.isPreviewBusy());
+    // Tone changes affect which adjacent regions share a shade, so color mode reanalyzes
+    // geometry asynchronously instead of reusing the old merged segments.
+    QCOMPARE(recorder.updates.size(), beforeCount);
+    QVERIFY(controller.isPreviewBusy());
+    QTRY_VERIFY_WITH_TIMEOUT(recorder.updates.size() > beforeCount && recorder.updates.back().refined
+                                 && !controller.isPreviewBusy(),
+                             8000);
     const std::shared_ptr<const SheetScene> afterScene = lastScene(recorder);
     QVERIFY(afterScene->document.get() != beforeDocument.get());
-    QCOMPARE(afterScene->document->regions.size(), regionCount);
-    QCOMPARE(afterScene->document->chains.size(), chainCount);
-    QCOMPARE(afterScene->document->regions.front().loops, firstLoops);
     QCOMPARE(afterScene->document->shadeLevels, 8);
     QCOMPARE(beforeDocument->shadeLevels, 5); // old scene was not mutated
+    // Every shared border now separates two different pencil shades.
+    const VectorDocument &doc = *afterScene->document;
+    for (std::size_t i = 0; i < doc.adjacency.size(); ++i) {
+        for (const auto &[neighbour, shared] : doc.adjacency[i]) {
+            Q_UNUSED(shared);
+            if (neighbour > static_cast<int>(i) && neighbour < static_cast<int>(doc.regions.size()))
+                QVERIFY(doc.regions[i].shade != doc.regions[static_cast<std::size_t>(neighbour)].shade);
+        }
+    }
     QCOMPARE(static_cast<int>(afterScene->layout.labels.size()) + afterScene->layout.omittedLabels,
-             static_cast<int>(regionCount));
+             static_cast<int>(doc.regions.size()));
     QVERIFY(!afterScene->layout.legend.empty());
     QVERIFY(afterScene->layout.legend.size() <= 8);
 }
@@ -400,6 +406,9 @@ void PreviewControllerTests::focusChangeReanalyzesColorShapes()
     QTRY_VERIFY_WITH_TIMEOUT(recorder.updates.size() > beforeCount && recorder.updates.back().refined
                                  && !controller.isPreviewBusy(),
                              8000);
+    // The previous refined preview stays visible during the draft pass, so changing focus
+    // produces one refined UI update rather than a draft flash followed by refined.
+    QCOMPARE(recorder.updates.size(), beforeCount + 1);
     QVERIFY(lastScene(recorder)->document.get() != beforeDocument.get());
     QVERIFY(!lastScene(recorder)->layout.legend.empty());
 
@@ -413,6 +422,7 @@ void PreviewControllerTests::focusChangeReanalyzesColorShapes()
     QTRY_VERIFY_WITH_TIMEOUT(recorder.updates.size() > focusedCount && recorder.updates.back().refined
                                  && !controller.isPreviewBusy(),
                              8000);
+    QCOMPARE(recorder.updates.size(), focusedCount + 1);
 }
 
 void PreviewControllerTests::workingSizeGrowthReusesDraftThenRefines()
@@ -572,6 +582,25 @@ void PreviewControllerTests::stopAndWaitCancelsPendingPreviewWork()
     QVERIFY(recorder.updates.empty());
     QVERIFY(recorder.exports == 0);
     QVERIFY(!controller.isPreviewBusy());
+}
+
+void PreviewControllerTests::explicitFidelityRunsSinglePass()
+{
+    Recorder recorder;
+    PreviewController controller(nullptr, PreviewController::Timings{10, 35, 400});
+    controller.setDraftPreviewEnabled(false);
+    QVERIFY(!controller.draftPreviewEnabled());
+    attach(controller, recorder);
+    AlgorithmSettings alg = makeAlgorithm();
+    alg.workingSize = 500;
+    controller.setSettings(alg, OutputSettings{});
+    controller.setSource(makeTestImage(480, 320));
+
+    QTRY_VERIFY_WITH_TIMEOUT(!recorder.updates.empty() && recorder.updates.back().refined
+                                 && !controller.isPreviewBusy(),
+                             5000);
+    QCOMPARE(recorder.updates.size(), static_cast<std::size_t>(1));
+    QCOMPARE(recorder.updates.front().scene->document->width, 480); // full working size, no draft
 }
 
 QTEST_GUILESS_MAIN(PreviewControllerTests)

@@ -37,6 +37,12 @@ public:
     void clearSource();
     void setSettings(const AlgorithmSettings &algorithm, const OutputSettings &output);
 
+    // When disabled, preview jobs run once at the requested working size instead of first
+    // emitting a reduced-resolution draft pass. The app's fidelity combo uses this so Draft
+    // vs Default Fidelity is an explicit single-pass choice.
+    void setDraftPreviewEnabled(bool enabled);
+    [[nodiscard]] bool draftPreviewEnabled() const { return m_draftPreviewEnabled; }
+
     // Queue an HTML export for the current source/settings. Emits exportFinished() when done.
     // Returns false if there is no source or another export is already active.
     bool requestExport(const QString &title, const QString &detailsText = QString());
@@ -82,8 +88,7 @@ private:
 
     struct CachedDocument {
         std::shared_ptr<const VectorDocument> document;
-        // Shape fields and workingSize describe the cached geometry. In color mode, the tone
-        // fields record which pencil tones have been applied to document's regions.
+        // Effective settings that produced the cached document geometry and shades.
         AlgorithmSettings effectiveAlgorithm;
         quint64 sourceSerial = 0;
     };
@@ -103,19 +108,18 @@ private:
     void startJob(JobKind kind);
     void resumeAfterExport();
     bool applyCachedPreview();
+    void publishPreview(std::shared_ptr<const SheetScene> scene, bool refined);
     void wantDraft();
     void cancelPreviewSchedule();
     void refreshBusy();
 
     [[nodiscard]] bool previewBusyNow() const;
     [[nodiscard]] bool cacheMatchesCurrentShapes() const;
-    [[nodiscard]] bool cacheMatchesCurrentTones() const;
     [[nodiscard]] bool cacheIsExactForCurrent() const;
     [[nodiscard]] int effectiveLongest(int configuredWorkingSize) const;
     [[nodiscard]] AlgorithmSettings draftAlgorithm(const AlgorithmSettings &algorithm) const;
     static bool sameAlgorithm(const AlgorithmSettings &a, const AlgorithmSettings &b);
     static bool sameToneShapeAlgorithm(const AlgorithmSettings &a, const AlgorithmSettings &b);
-    static bool sameToneSettings(const AlgorithmSettings &a, const AlgorithmSettings &b);
     static bool sameColorShapeSettings(const AlgorithmSettings &a, const AlgorithmSettings &b);
     static bool sameLayoutSettings(const OutputSettings &a, const OutputSettings &b);
 
@@ -131,12 +135,15 @@ private:
 
     std::optional<CachedDocument> m_cache;
     std::optional<ExportRequest> m_pendingExport;
+    std::shared_ptr<const VectorDocument> m_displayedDocument;
+    bool m_hasDisplayedPreview = false;
 
     QTimer *m_draftTimer = nullptr;
     QTimer *m_refineTimer = nullptr;
     bool m_draftDue = false;
     bool m_refineDue = false;
 
+    bool m_draftPreviewEnabled = true;
     bool m_jobRunning = false;
     JobRequest m_runningJob;
     bool m_exportActive = false;

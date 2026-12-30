@@ -192,7 +192,7 @@ private slots:
     void sharedSheetLayoutDrivesPreviewAndHtml();
     void workingColorFlattensAndDownscales();
     void imageLoaderDownscalesWithinAllocationLimit();
-    void colorSegmentationSeparatesEqualLightnessHues();
+    void colorSegmentationMergesAdjacentSameShadeRegions();
     void colorSegmentationPosterizesGradient();
     void colorLoopsTileEveryOriginalPixel();
     void colorToneAssignmentUsesRegionControls();
@@ -916,11 +916,11 @@ void CoreTests::imageLoaderDownscalesWithinAllocationLimit()
     QVERIFY(!untouched.downscaled);
 }
 
-void CoreTests::colorSegmentationSeparatesEqualLightnessHues()
+void CoreTests::colorSegmentationMergesAdjacentSameShadeRegions()
 {
     // Saturated red and neutral grey 127 have nearly identical CIELAB lightness (~53) but
-    // very different chroma. Color shapes must keep them as two outlined regions that share
-    // the same pencil shade code.
+    // different chroma. They receive the same pencil shade, so adjacent same-shade regions
+    // must join into one maximal segment instead of keeping a redundant outline.
     QImage image(120, 60, QImage::Format_RGB32);
     for (int y = 0; y < 60; ++y) {
         for (int x = 0; x < 120; ++x)
@@ -942,14 +942,12 @@ void CoreTests::colorSegmentationSeparatesEqualLightnessHues()
     const PreviewResult preview = generatePreview(image, alg, out);
     QVERIFY2(preview.error.isEmpty(), qPrintable(preview.error));
     QVERIFY(preview.document != nullptr);
-    QCOMPARE(preview.document->regions.size(), static_cast<std::size_t>(2));
-    QCOMPARE(preview.document->chains.size(), static_cast<std::size_t>(3));
-    for (const RegionGeometry &region : preview.document->regions) {
-        QVERIFY(!region.loops.empty());
-        QCOMPARE(region.shade, 2); // both are the same middle-low pencil shade
-    }
-    QCOMPARE(preview.document->regions[0].shade, preview.document->regions[1].shade);
-    QCOMPARE(static_cast<int>(preview.layout.labels.size()) + preview.layout.omittedLabels, 2);
+    QCOMPARE(preview.document->regions.size(), static_cast<std::size_t>(1));
+    QCOMPARE(preview.document->chains.size(), static_cast<std::size_t>(1));
+    QVERIFY(!preview.document->regions[0].loops.empty());
+    QCOMPARE(preview.document->regions[0].shade, 2);
+    QVERIFY(preview.document->regions[0].area == 120 * 60);
+    QCOMPARE(static_cast<int>(preview.layout.labels.size()) + preview.layout.omittedLabels, 1);
 }
 
 void CoreTests::colorSegmentationPosterizesGradient()
@@ -1104,7 +1102,8 @@ void CoreTests::focusRectPreservesSubtleDetail()
     alg.workingSize = 400;
     alg.colorClusters = 8;
     alg.colorSmoothingPx = 2.0;
-    alg.autoLevels = false;
+    alg.autoLevels = true;
+    alg.contrastClipPercent = 0.0;
     alg.shadeLevels = 5;
     alg.minRegionPercent = 0.16;
     alg.boundaryTolerancePx = 0.5;

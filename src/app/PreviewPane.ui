@@ -149,7 +149,7 @@
          </sizepolicy>
         </property>
         <property name="text">
-         <string/>
+         <string />
         </property>
         <property name="alignment">
          <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
@@ -160,7 +160,7 @@
     </widget>
    </item>
    <item>
-    <widget class="pencil::PreviewCanvas" name="canvas"/>
+    <widget class="pencil::PreviewCanvas" name="canvas" />
    </item>
   </layout>
  </widget>
@@ -172,6 +172,6 @@
    <container>0</container>
   </customwidget>
  </customwidgets>
- <resources/>
- <connections/>
+ <resources />
+ <connections />
 </ui>

@@ -36,7 +36,14 @@ PreviewResult analyze(const QImage &source, const AlgorithmSettings &algorithm,
             result.error = QStringLiteral("The image could not be converted to a working color image.");
             return result;
         }
-        const Segmentation segmentation = segmentColorImage(color, alg);
+        const Segmentation rawSegmentation = segmentColorImage(color, alg);
+        if (rawSegmentation.regions.empty()) {
+            result.error = QStringLiteral("No color regions could be created from this image.");
+            return result;
+        }
+        // Assign final shades and join adjacent regions that end up with the same pencil
+        // shade, so each filled color is one maximal connected segment.
+        const Segmentation segmentation = mergeColorRegionsByShade(rawSegmentation, alg);
         if (segmentation.regions.empty()) {
             result.error = QStringLiteral("No color regions could be created from this image.");
             return result;
@@ -46,8 +53,6 @@ PreviewResult analyze(const QImage &source, const AlgorithmSettings &algorithm,
             result.error = QStringLiteral("No vector regions could be created from this image.");
             return result;
         }
-        // Segmentation geometry is independent of pencil tones in color mode.
-        applyColorTones(*document, alg);
     } else {
         const GrayImage gray = makeWorkingGray(source, alg.workingSize);
         if (gray.empty()) {

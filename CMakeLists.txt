@@ -54,6 +54,7 @@ qt_add_executable(paintbypencil WIN32 MACOSX_BUNDLE
     src/app/AppSettings.cpp
     src/app/PreviewController.h
     src/app/PreviewController.cpp
+    src/app/PreviewFidelity.h
     src/app/PreviewPane.h
     src/app/PreviewPane.cpp
     src/app/PreviewPane.ui

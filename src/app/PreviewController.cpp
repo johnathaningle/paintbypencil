@@ -55,17 +55,15 @@ bool PreviewController::sameToneShapeAlgorithm(const AlgorithmSettings &a, const
            && a.boundaryTolerancePx == b.boundaryTolerancePx && a.antialiasPx == b.antialiasPx;
 }
 
-bool PreviewController::sameToneSettings(const AlgorithmSettings &a, const AlgorithmSettings &b)
-{
-    return a.autoLevels == b.autoLevels && a.contrastClipPercent == b.contrastClipPercent
-           && a.gamma == b.gamma && a.shadeLevels == b.shadeLevels;
-}
-
 bool PreviewController::sameColorShapeSettings(const AlgorithmSettings &a, const AlgorithmSettings &b)
 {
+    // Tone settings are part of color-mode geometry because adjacent regions with the same
+    // final pencil shade are merged into one segment before vectorization.
     return a.colorClusters == b.colorClusters && a.colorSmoothingPx == b.colorSmoothingPx
            && a.minRegionPercent == b.minRegionPercent && a.boundaryTolerancePx == b.boundaryTolerancePx
-           && a.antialiasPx == b.antialiasPx && a.focusX == b.focusX && a.focusY == b.focusY
+           && a.antialiasPx == b.antialiasPx && a.autoLevels == b.autoLevels
+           && a.contrastClipPercent == b.contrastClipPercent && a.gamma == b.gamma
+           && a.shadeLevels == b.shadeLevels && a.focusX == b.focusX && a.focusY == b.focusY
            && a.focusWidth == b.focusWidth && a.focusHeight == b.focusHeight;
 }
 
@@ -74,9 +72,16 @@ bool PreviewController::sameLayoutSettings(const OutputSettings &a, const Output
     return a.paper == b.paper && a.orientation == b.orientation && a.lineWidthMm == b.lineWidthMm;
 }
 
+void PreviewController::setDraftPreviewEnabled(bool enabled)
+{
+    m_draftPreviewEnabled = enabled;
+}
+
 AlgorithmSettings PreviewController::draftAlgorithm(const AlgorithmSettings &algorithm) const
 {
     AlgorithmSettings draft = algorithm;
+    if (!m_draftPreviewEnabled)
+        return draft;
     draft.workingSize = std::min(algorithm.workingSize, m_draftWorkingSize);
     return draft;
 }
@@ -106,15 +111,6 @@ bool PreviewController::cacheMatchesCurrentShapes() const
     const bool workingSizeOk = cached.workingSize == m_algorithm.workingSize
                                || cached.workingSize == draftAlgorithm(m_algorithm).workingSize;
     return workingSizeOk && sameColorShapeSettings(cached, m_algorithm);
-}
-
-bool PreviewController::cacheMatchesCurrentTones() const
-{
-    if (!m_cache)
-        return false;
-    if (m_cache->effectiveAlgorithm.segmentationMode != QLatin1String("color"))
-        return true; // tone settings are part of cached geometry in Tone bands mode
-    return sameToneSettings(m_cache->effectiveAlgorithm, m_algorithm);
 }
 
 bool PreviewController::cacheIsExactForCurrent() const
@@ -161,6 +157,8 @@ void PreviewController::setSource(const QImage &image)
     ++m_requestSerial;
     cancelPreviewSchedule();
     m_cache.reset();
+    m_displayedDocument.reset();
+    m_hasDisplayedPreview = false;
     m_source = image;
 
     emit previewCleared();
@@ -179,6 +177,8 @@ void PreviewController::clearSource()
     ++m_requestSerial;
     cancelPreviewSchedule();
     m_cache.reset();
+    m_displayedDocument.reset();
+    m_hasDisplayedPreview = false;
     m_source = QImage();
     emit previewCleared();
     refreshBusy();
@@ -190,6 +190,15 @@ void PreviewController::cancelPreviewSchedule()
     m_refineTimer->stop();
     m_draftDue = false;
     m_refineDue = false;
+}
+
+void PreviewController::publishPreview(std::shared_ptr<const SheetScene> scene, bool refined)
+{
+    if (scene && scene->document) {
+        m_displayedDocument = scene->document;
+        m_hasDisplayedPreview = true;
+    }
+    emit previewUpdated(std::move(scene), refined);
 }
 
 void PreviewController::wantDraft()
@@ -207,25 +216,16 @@ bool PreviewController::applyCachedPreview()
     if (!cacheMatchesCurrentShapes())
         return false;
 
-    if (!cacheMatchesCurrentTones()) {
-        if (m_cache->effectiveAlgorithm.segmentationMode != QLatin1String("color"))
-            return false;
-        // Color geometry is independent of pencil tones: copy the cached document so the
-        // previously displayed scene keeps its immutable shades, then retone the copy.
-        auto retoned = std::make_shared<VectorDocument>(*m_cache->document);
-        applyColorTones(*retoned, m_algorithm);
-        m_cache->document = std::move(retoned);
-        m_cache->effectiveAlgorithm.autoLevels = m_algorithm.autoLevels;
-        m_cache->effectiveAlgorithm.contrastClipPercent = m_algorithm.contrastClipPercent;
-        m_cache->effectiveAlgorithm.gamma = m_algorithm.gamma;
-        m_cache->effectiveAlgorithm.shadeLevels = m_algorithm.shadeLevels;
-    }
-
     const bool exact = cacheIsExactForCurrent();
     auto scene = std::make_shared<SheetScene>();
     scene->document = m_cache->document;
     scene->layout = layoutSheet(*m_cache->document, m_output);
-    emit previewUpdated(std::move(scene), exact);
+    // Once a preview is on screen, avoid replacing it with a lower-detail cached draft for
+    // a different geometry; keep the current image until the refined pass is ready. A cached
+    // document that is already the displayed one can still update its layout/tones in place.
+    const bool canPublish = exact || !m_hasDisplayedPreview || m_cache->document == m_displayedDocument;
+    if (canPublish)
+        publishPreview(std::move(scene), exact);
 
     m_refineTimer->stop();
     m_refineDue = false;
@@ -392,7 +392,11 @@ void PreviewController::onWorkerFinished()
             auto scene = std::make_shared<SheetScene>();
             scene->document = result.document;
             scene->layout = result.layout;
-            emit previewUpdated(std::move(scene), exact);
+            // Keep an existing refined preview on screen while a new draft is prepared, so
+            // changing settings (for example the focus area) produces one stable refined
+            // update instead of flashing a low-resolution draft in between.
+            if (exact || !m_hasDisplayedPreview)
+                publishPreview(std::move(scene), exact);
 
             m_refineTimer->stop();
             m_refineDue = false;

@@ -17,6 +17,7 @@ add_test(NAME tst_settings COMMAND tst_settings)
 set_tests_properties(tst_settings PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 qt_add_executable(tst_ui test_ui.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/PreviewFidelity.h
     ${CMAKE_SOURCE_DIR}/src/app/PreviewPane.h
     ${CMAKE_SOURCE_DIR}/src/app/PreviewPane.cpp
     ${CMAKE_SOURCE_DIR}/src/app/PreviewPane.ui

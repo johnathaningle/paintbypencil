@@ -1002,8 +1002,9 @@ Segmentation segmentColorImage(const ColorImage &image, const AlgorithmSettings 
     const double baseAreaThreshold = std::max(0.0, alg.minRegionPercent) / 100.0 * static_cast<double>(count);
     const int componentCount = static_cast<int>(pass.components.size());
 
-    // Build merge nodes and merge small regions by weighted Lab color distance. Unlike Tone
-    // bands, adjacent regions are not merged just because they will share a pencil shade.
+    // Build merge nodes and merge small regions by weighted Lab color distance. Adjacent
+    // regions that end up with the same final pencil shade are merged after tone assignment
+    // by mergeColorRegionsByShade().
     std::vector<int> pixelComponent = pass.labels;
     std::vector<MergeNode> nodes(static_cast<std::size_t>(componentCount));
     for (int i = 0; i < componentCount; ++i) {
@@ -1472,6 +1473,130 @@ void applyColorTones(VectorDocument &document, const AlgorithmSettings &settings
         const long shade = std::lround((1.0 - tone) * static_cast<double>(alg.shadeLevels - 1));
         region.shade = static_cast<int>(std::clamp<long>(shade, 0, alg.shadeLevels - 1));
     }
+}
+
+Segmentation mergeColorRegionsByShade(const Segmentation &segmentation, const AlgorithmSettings &settings)
+{
+    AlgorithmSettings alg = settings;
+    validate(alg);
+    if (segmentation.regions.empty() || segmentation.width <= 0 || segmentation.height <= 0)
+        return segmentation;
+
+    const int width = segmentation.width;
+    const int height = segmentation.height;
+    const int regionCount = static_cast<int>(segmentation.regions.size());
+    const int total = width * height;
+
+    // Build region adjacency from the pixel labels, then reuse the regular tone pass so the
+    // merge decision follows exactly what the reference/worksheet will display.
+    std::vector<std::map<int, int>> borderMaps(static_cast<std::size_t>(regionCount));
+    if (static_cast<int>(segmentation.regionAt.size()) == total) {
+        const auto add = [&](int a, int b) {
+            if (a == b || a < 0 || b < 0 || a >= regionCount || b >= regionCount)
+                return;
+            ++borderMaps[static_cast<std::size_t>(a)][b];
+            ++borderMaps[static_cast<std::size_t>(b)][a];
+        };
+        for (int y = 0; y < height; ++y) {
+            const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
+            for (int x = 0; x < width; ++x) {
+                const std::size_t p = row + static_cast<std::size_t>(x);
+                const int a = segmentation.regionAt[p];
+                if (x + 1 < width)
+                    add(a, segmentation.regionAt[p + 1]);
+                if (y + 1 < height)
+                    add(a, segmentation.regionAt[p + static_cast<std::size_t>(width)]);
+            }
+        }
+    }
+
+    VectorDocument toneInput;
+    toneInput.shadeLevels = alg.shadeLevels;
+    toneInput.regions.resize(static_cast<std::size_t>(regionCount));
+    toneInput.adjacency.resize(static_cast<std::size_t>(regionCount));
+    for (int i = 0; i < regionCount; ++i) {
+        RegionGeometry &geometry = toneInput.regions[static_cast<std::size_t>(i)];
+        geometry.area = segmentation.regions[static_cast<std::size_t>(i)].area;
+        geometry.meanTone = segmentation.regions[static_cast<std::size_t>(i)].meanTone;
+        geometry.detail = segmentation.regions[static_cast<std::size_t>(i)].detail;
+        toneInput.adjacency[static_cast<std::size_t>(i)].reserve(borderMaps[static_cast<std::size_t>(i)].size());
+        for (const auto &[neighbour, shared] : borderMaps[static_cast<std::size_t>(i)])
+            toneInput.adjacency[static_cast<std::size_t>(i)].emplace_back(neighbour, shared);
+    }
+    applyColorTones(toneInput, alg);
+
+    std::vector<int> parent(static_cast<std::size_t>(regionCount));
+    for (int i = 0; i < regionCount; ++i)
+        parent[static_cast<std::size_t>(i)] = i;
+    const auto findRoot = [&parent](int node) {
+        int root = node;
+        while (parent[static_cast<std::size_t>(root)] != root)
+            root = parent[static_cast<std::size_t>(root)];
+        int current = node;
+        while (parent[static_cast<std::size_t>(current)] != current) {
+            const int next = parent[static_cast<std::size_t>(current)];
+            parent[static_cast<std::size_t>(current)] = root;
+            current = next;
+        }
+        return root;
+    };
+    for (int i = 0; i < regionCount; ++i) {
+        const int shade = toneInput.regions[static_cast<std::size_t>(i)].shade;
+        for (const auto &[neighbour, shared] : borderMaps[static_cast<std::size_t>(i)]) {
+            Q_UNUSED(shared);
+            if (neighbour < 0 || neighbour >= regionCount || neighbour <= i)
+                continue;
+            if (toneInput.regions[static_cast<std::size_t>(neighbour)].shade != shade)
+                continue;
+            int ra = findRoot(i);
+            int rb = findRoot(neighbour);
+            if (ra != rb)
+                parent[static_cast<std::size_t>(rb)] = ra;
+        }
+    }
+
+    std::vector<int> rootToMerged(static_cast<std::size_t>(regionCount), -1);
+    std::vector<Region> mergedRegions;
+    mergedRegions.reserve(static_cast<std::size_t>(regionCount));
+    std::vector<double> toneSum;
+    std::vector<double> detailSum;
+    for (int i = 0; i < regionCount; ++i) {
+        const int root = findRoot(i);
+        int &index = rootToMerged[static_cast<std::size_t>(root)];
+        if (index < 0) {
+            index = static_cast<int>(mergedRegions.size());
+            Region merged;
+            merged.shade = toneInput.regions[static_cast<std::size_t>(i)].shade;
+            mergedRegions.push_back(merged);
+            toneSum.push_back(0.0);
+            detailSum.push_back(0.0);
+        }
+        const Region &source = segmentation.regions[static_cast<std::size_t>(i)];
+        Region &target = mergedRegions[static_cast<std::size_t>(index)];
+        target.area += source.area;
+        toneSum[static_cast<std::size_t>(index)] += source.meanTone * static_cast<double>(std::max(1, source.area));
+        detailSum[static_cast<std::size_t>(index)] += source.detail * static_cast<double>(std::max(1, source.area));
+    }
+    for (std::size_t i = 0; i < mergedRegions.size(); ++i) {
+        const double area = static_cast<double>(std::max(1, mergedRegions[i].area));
+        mergedRegions[i].meanTone = std::clamp(toneSum[i] / area, 0.0, 1.0);
+        mergedRegions[i].detail = std::clamp(detailSum[i] / area, 0.0, 1.0);
+    }
+
+    Segmentation merged;
+    merged.width = width;
+    merged.height = height;
+    merged.shadeLevels = alg.shadeLevels;
+    merged.regions = std::move(mergedRegions);
+    merged.regionAt.resize(static_cast<std::size_t>(total));
+    if (static_cast<int>(segmentation.regionAt.size()) == total && regionCount > 0) {
+        for (int p = 0; p < total; ++p) {
+            const int oldRegion = segmentation.regionAt[static_cast<std::size_t>(p)];
+            const int root = findRoot(oldRegion);
+            merged.regionAt[static_cast<std::size_t>(p)] = rootToMerged[static_cast<std::size_t>(root)];
+        }
+    }
+    return merged;
 }
 
 } // namespace pencil

@@ -87,678 +87,879 @@
         </widget>
        </item>
        <item>
-        <widget class="QScrollArea" name="settingsScroll">
-         <property name="frameShape">
-          <enum>QFrame::NoFrame</enum>
+        <widget class="QTabWidget" name="settingsTabs">
+         <property name="currentIndex">
+          <number>0</number>
          </property>
-         <property name="horizontalScrollBarPolicy">
-          <enum>Qt::ScrollBarAlwaysOff</enum>
-         </property>
-         <property name="verticalScrollBarPolicy">
-          <enum>Qt::ScrollBarAsNeeded</enum>
-         </property>
-         <property name="widgetResizable">
-          <bool>true</bool>
-         </property>
-         <widget class="QWidget" name="settingsContent">
-          <layout class="QVBoxLayout" name="settingsContentLayout">
+         <widget class="QWidget" name="basicTab">
+          <attribute name="title">
+           <string>Basic</string>
+          </attribute>
+          <layout class="QVBoxLayout" name="basicTabLayout">
            <property name="spacing">
-            <number>10</number>
+            <number>7</number>
            </property>
            <property name="leftMargin">
             <number>0</number>
            </property>
            <property name="topMargin">
-            <number>4</number>
+            <number>7</number>
            </property>
            <property name="rightMargin">
-            <number>4</number>
+            <number>0</number>
            </property>
            <property name="bottomMargin">
-            <number>4</number>
+            <number>0</number>
            </property>
            <item>
-            <widget class="QGroupBox" name="segmentationGroup">
-             <property name="title">
-              <string>Segmentation</string>
+            <widget class="QScrollArea" name="basicScroll">
+             <property name="frameShape">
+              <enum>QFrame::NoFrame</enum>
              </property>
-             <layout class="QFormLayout" name="segmentationForm">
-              <property name="fieldGrowthPolicy">
-               <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
-              </property>
-              <property name="rowWrapPolicy">
-               <enum>QFormLayout::DontWrapRows</enum>
-              </property>
-              <property name="labelAlignment">
-               <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
-              </property>
-              <property name="horizontalSpacing">
-               <number>10</number>
-              </property>
-              <property name="verticalSpacing">
-               <number>8</number>
-              </property>
-              <property name="leftMargin">
-               <number>10</number>
-              </property>
-              <property name="topMargin">
-               <number>12</number>
-              </property>
-              <property name="rightMargin">
-               <number>10</number>
-              </property>
-              <property name="bottomMargin">
-               <number>10</number>
-              </property>
-              <item row="0" column="0">
-               <widget class="QLabel" name="labelMode">
-                <property name="text">
-                 <string>Mode</string>
-                </property>
-                <property name="buddy">
-                 <cstring>segmentationMode</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="0" column="1">
-               <widget class="QComboBox" name="segmentationMode">
-                <property name="toolTip">
-                 <string>Color shapes segments by color and lightness together, then assigns pencil shades from region lightness. Tone bands uses the original lightness-only banding.</string>
-                </property>
-                <item>
-                 <property name="text">
-                  <string>Color shapes (recommended)</string>
+             <property name="horizontalScrollBarPolicy">
+              <enum>Qt::ScrollBarAlwaysOff</enum>
+             </property>
+             <property name="verticalScrollBarPolicy">
+              <enum>Qt::ScrollBarAsNeeded</enum>
+             </property>
+             <property name="widgetResizable">
+              <bool>true</bool>
+             </property>
+             <widget class="QWidget" name="basicContent">
+              <layout class="QVBoxLayout" name="basicContentLayout">
+               <property name="spacing">
+                <number>10</number>
+               </property>
+               <property name="leftMargin">
+                <number>0</number>
+               </property>
+               <property name="topMargin">
+                <number>4</number>
+               </property>
+               <property name="rightMargin">
+                <number>4</number>
+               </property>
+               <property name="bottomMargin">
+                <number>4</number>
+               </property>
+               <item>
+                <widget class="QGroupBox" name="qualityGroup">
+                 <property name="title">
+                  <string>Quality</string>
                  </property>
-                </item>
-                <item>
-                 <property name="text">
-                  <string>Tone bands (legacy)</string>
+                 <layout class="QFormLayout" name="qualityForm">
+                  <property name="fieldGrowthPolicy">
+                   <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+                  </property>
+                  <property name="rowWrapPolicy">
+                   <enum>QFormLayout::DontWrapRows</enum>
+                  </property>
+                  <property name="labelAlignment">
+                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
+                  </property>
+                  <property name="horizontalSpacing">
+                   <number>10</number>
+                  </property>
+                  <property name="verticalSpacing">
+                   <number>8</number>
+                  </property>
+                  <property name="leftMargin">
+                   <number>10</number>
+                  </property>
+                  <property name="topMargin">
+                   <number>12</number>
+                  </property>
+                  <property name="rightMargin">
+                   <number>10</number>
+                  </property>
+                  <property name="bottomMargin">
+                   <number>10</number>
+                  </property>
+                  <item row="0" column="0">
+                   <widget class="QLabel" name="labelFidelity">
+                    <property name="text">
+                     <string>Fidelity</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>fidelityCombo</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="0" column="1">
+                   <widget class="QComboBox" name="fidelityCombo">
+                    <property name="toolTip">
+                     <string>Draft caps preview and export at 900 px for a faster, smoother look; Default Fidelity uses the selected working size.</string>
+                    </property>
+                    <property name="accessibleName">
+                     <string>Fidelity</string>
+                    </property>
+                    <item>
+                     <property name="text">
+                      <string>Draft</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>Default Fidelity</string>
+                     </property>
+                    </item>
+                   </widget>
+                  </item>
+                  <item row="1" column="0">
+                   <widget class="QLabel" name="labelShadeLevels">
+                    <property name="text">
+                     <string>Shade levels</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>shadeLevels</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="1" column="1">
+                   <widget class="QSpinBox" name="shadeLevels">
+                    <property name="toolTip">
+                     <string>Number of pencil shades, labelled 1 to N. Level 1 is bare paper; each other level maps to a suggested pencil grade. In Color shapes mode, changing this only reassigns tones and does not redraw segment boundaries.</string>
+                    </property>
+                    <property name="minimum">
+                     <number>3</number>
+                    </property>
+                    <property name="maximum">
+                     <number>12</number>
+                    </property>
+                    <property name="value">
+                     <number>6</number>
+                    </property>
+                   </widget>
+                  </item>
+                 </layout>
+                </widget>
+               </item>
+               <item>
+                <widget class="QGroupBox" name="outputGroup">
+                 <property name="title">
+                  <string>Output</string>
                  </property>
-                </item>
-               </widget>
-              </item>
-              <item row="1" column="0">
-               <widget class="QLabel" name="labelWorkingSize">
-                <property name="text">
-                 <string>Working size</string>
-                </property>
-                <property name="buddy">
-                 <cstring>workingSize</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="1" column="1">
-               <widget class="QSpinBox" name="workingSize">
-                <property name="toolTip">
-                 <string>Longest side of the image used for segmentation. Higher values preserve finer detail and take longer to process.</string>
-                </property>
-                <property name="suffix">
-                 <string> px</string>
-                </property>
-                <property name="minimum">
-                 <number>400</number>
-                </property>
-                <property name="maximum">
-                 <number>3000</number>
-                </property>
-                <property name="singleStep">
-                 <number>100</number>
-                </property>
-                <property name="value">
-                 <number>1600</number>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="0">
-               <widget class="QLabel" name="colorClustersLabel">
-                <property name="text">
-                 <string>Color detail</string>
-                </property>
-                <property name="buddy">
-                 <cstring>colorClusters</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="1">
-               <widget class="QSpinBox" name="colorClusters">
-                <property name="toolTip">
-                 <string>Number of color groups used to find shape boundaries. Higher values preserve more colors and small details but create more regions to shade. A detected detailed skin or face area also gets its own local color groups.</string>
-                </property>
-                <property name="minimum">
-                 <number>6</number>
-                </property>
-                <property name="maximum">
-                 <number>32</number>
-                </property>
-                <property name="value">
-                 <number>16</number>
-                </property>
-               </widget>
-              </item>
-              <item row="3" column="0">
-               <widget class="QLabel" name="colorSmoothingLabel">
-                <property name="text">
-                 <string>Edge smoothing</string>
-                </property>
-                <property name="buddy">
-                 <cstring>colorSmoothing</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="3" column="1">
-               <widget class="QDoubleSpinBox" name="colorSmoothing">
-                <property name="toolTip">
-                 <string>Edge-preserving smoothness for color shapes. Reduces grain and tiny fragments while keeping color boundaries; 0 disables it.</string>
-                </property>
-                <property name="decimals">
-                 <number>1</number>
-                </property>
-                <property name="minimum">
-                 <double>0.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>4.000000000000000</double>
-                </property>
-                <property name="singleStep">
-                 <double>0.500000000000000</double>
-                </property>
-                <property name="value">
-                 <double>2.000000000000000</double>
-                </property>
-                <property name="suffix">
-                 <string> px</string>
-                </property>
-               </widget>
-              </item>
-              <item row="4" column="0">
-               <widget class="QLabel" name="blurLabel">
-                <property name="text">
-                 <string>Pre-blur</string>
-                </property>
-                <property name="buddy">
-                 <cstring>blurSigma</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="4" column="1">
-               <widget class="QDoubleSpinBox" name="blurSigma">
-                <property name="toolTip">
-                 <string>Gaussian blur before tone separation in Tone bands mode. Reduces grain and tiny regions; 0 disables it.</string>
-                </property>
-                <property name="decimals">
-                 <number>1</number>
-                </property>
-                <property name="minimum">
-                 <double>0.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>4.000000000000000</double>
-                </property>
-                <property name="singleStep">
-                 <double>0.100000000000000</double>
-                </property>
-                <property name="value">
-                 <double>1.000000000000000</double>
-                </property>
-                <property name="suffix">
-                 <string> px</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
+                 <layout class="QFormLayout" name="outputForm">
+                  <property name="fieldGrowthPolicy">
+                   <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+                  </property>
+                  <property name="rowWrapPolicy">
+                   <enum>QFormLayout::DontWrapRows</enum>
+                  </property>
+                  <property name="labelAlignment">
+                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
+                  </property>
+                  <property name="horizontalSpacing">
+                   <number>10</number>
+                  </property>
+                  <property name="verticalSpacing">
+                   <number>8</number>
+                  </property>
+                  <property name="leftMargin">
+                   <number>10</number>
+                  </property>
+                  <property name="topMargin">
+                   <number>12</number>
+                  </property>
+                  <property name="rightMargin">
+                   <number>10</number>
+                  </property>
+                  <property name="bottomMargin">
+                   <number>10</number>
+                  </property>
+                  <item row="0" column="0">
+                   <widget class="QLabel" name="labelPaper">
+                    <property name="text">
+                     <string>Paper</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>paper</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="0" column="1">
+                   <widget class="QComboBox" name="paper">
+                    <property name="toolTip">
+                     <string>Paper size used for the worksheet's print layout.</string>
+                    </property>
+                    <item>
+                     <property name="text">
+                      <string>A4</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>Letter</string>
+                     </property>
+                    </item>
+                   </widget>
+                  </item>
+                  <item row="1" column="0">
+                   <widget class="QLabel" name="labelOrientation">
+                    <property name="text">
+                     <string>Orientation</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>orientation</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="1" column="1">
+                   <widget class="QComboBox" name="orientation">
+                    <property name="toolTip">
+                     <string>Page orientation. Auto uses landscape when the working image is wider than it is tall.</string>
+                    </property>
+                    <item>
+                     <property name="text">
+                      <string>Auto (match image)</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>Portrait</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>Landscape</string>
+                     </property>
+                    </item>
+                   </widget>
+                  </item>
+                  <item row="2" column="0" colspan="2">
+                   <widget class="QCheckBox" name="includeReference">
+                    <property name="toolTip">
+                     <string>Add a second printed page showing the regions filled with their target greys.</string>
+                    </property>
+                    <property name="text">
+                     <string>Include shaded reference page</string>
+                    </property>
+                    <property name="checked">
+                     <bool>true</bool>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="3" column="0" colspan="2">
+                   <widget class="QCheckBox" name="openAfterGenerate">
+                    <property name="toolTip">
+                     <string>Open the saved HTML document in the default browser after it is written.</string>
+                    </property>
+                    <property name="text">
+                     <string>Open in browser after generating</string>
+                    </property>
+                    <property name="checked">
+                     <bool>true</bool>
+                    </property>
+                   </widget>
+                  </item>
+                 </layout>
+                </widget>
+               </item>
+               <item>
+                <spacer name="basicSpacer">
+                 <property name="orientation">
+                  <enum>Qt::Vertical</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>20</width>
+                   <height>40</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+              </layout>
+             </widget>
             </widget>
            </item>
+          </layout>
+         </widget>
+         <widget class="QWidget" name="advancedTab">
+          <attribute name="title">
+           <string>Advanced Options</string>
+          </attribute>
+          <layout class="QVBoxLayout" name="advancedTabLayout">
+           <property name="spacing">
+            <number>7</number>
+           </property>
+           <property name="leftMargin">
+            <number>0</number>
+           </property>
+           <property name="topMargin">
+            <number>7</number>
+           </property>
+           <property name="rightMargin">
+            <number>0</number>
+           </property>
+           <property name="bottomMargin">
+            <number>0</number>
+           </property>
            <item>
-            <widget class="QGroupBox" name="shadeToneGroup">
-             <property name="title">
-              <string>Shade and tone</string>
+            <widget class="QScrollArea" name="advancedScroll">
+             <property name="frameShape">
+              <enum>QFrame::NoFrame</enum>
              </property>
-             <layout class="QFormLayout" name="shadeToneForm">
-              <property name="fieldGrowthPolicy">
-               <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
-              </property>
-              <property name="rowWrapPolicy">
-               <enum>QFormLayout::DontWrapRows</enum>
-              </property>
-              <property name="labelAlignment">
-               <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
-              </property>
-              <property name="horizontalSpacing">
-               <number>10</number>
-              </property>
-              <property name="verticalSpacing">
-               <number>8</number>
-              </property>
-              <property name="leftMargin">
-               <number>10</number>
-              </property>
-              <property name="topMargin">
-               <number>12</number>
-              </property>
-              <property name="rightMargin">
-               <number>10</number>
-              </property>
-              <property name="bottomMargin">
-               <number>10</number>
-              </property>
-              <item row="0" column="0" colspan="2">
-               <widget class="QCheckBox" name="autoLevels">
-                <property name="toolTip">
-                 <string>Stretch the darkest and lightest useful tones to full black and white before assigning shade levels.</string>
-                </property>
-                <property name="text">
-                 <string>Stretch tones automatically</string>
-                </property>
-                <property name="checked">
-                 <bool>true</bool>
-                </property>
-               </widget>
-              </item>
-              <item row="1" column="0">
-               <widget class="QLabel" name="labelContrastClip">
-                <property name="text">
-                 <string>Contrast clip</string>
-                </property>
-                <property name="buddy">
-                 <cstring>contrastClip</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="1" column="1">
-               <widget class="QDoubleSpinBox" name="contrastClip">
-                <property name="toolTip">
-                 <string>Percentage of darkest and lightest tones ignored at each end when stretching contrast.</string>
-                </property>
-                <property name="decimals">
-                 <number>1</number>
-                </property>
-                <property name="minimum">
-                 <double>0.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>5.000000000000000</double>
-                </property>
-                <property name="singleStep">
-                 <double>0.100000000000000</double>
-                </property>
-                <property name="value">
-                 <double>0.500000000000000</double>
-                </property>
-                <property name="suffix">
-                 <string> %</string>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="0">
-               <widget class="QLabel" name="labelGamma">
-                <property name="text">
-                 <string>Gamma</string>
-                </property>
-                <property name="buddy">
-                 <cstring>gamma</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="1">
-               <widget class="QDoubleSpinBox" name="gamma">
-                <property name="toolTip">
-                 <string>Midtone adjustment. Values above 1 lighten midtones; values below 1 darken them.</string>
-                </property>
-                <property name="decimals">
-                 <number>2</number>
-                </property>
-                <property name="minimum">
-                 <double>0.400000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>2.500000000000000</double>
-                </property>
-                <property name="singleStep">
-                 <double>0.050000000000000</double>
-                </property>
-                <property name="value">
-                 <double>1.000000000000000</double>
-                </property>
-               </widget>
-              </item>
-              <item row="3" column="0">
-               <widget class="QLabel" name="labelShadeLevels">
-                <property name="text">
-                 <string>Shade levels</string>
-                </property>
-                <property name="buddy">
-                 <cstring>shadeLevels</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="3" column="1">
-               <widget class="QSpinBox" name="shadeLevels">
-                <property name="toolTip">
-                 <string>Number of pencil shades, labelled 1 to N. Level 1 is bare paper; each other level maps to a suggested pencil grade. In Color shapes mode, changing this only reassigns tones and does not redraw segment boundaries.</string>
-                </property>
-                <property name="minimum">
-                 <number>3</number>
-                </property>
-                <property name="maximum">
-                 <number>12</number>
-                </property>
-                <property name="value">
-                 <number>6</number>
-                </property>
-               </widget>
-              </item>
-             </layout>
+             <property name="horizontalScrollBarPolicy">
+              <enum>Qt::ScrollBarAlwaysOff</enum>
+             </property>
+             <property name="verticalScrollBarPolicy">
+              <enum>Qt::ScrollBarAsNeeded</enum>
+             </property>
+             <property name="widgetResizable">
+              <bool>true</bool>
+             </property>
+             <widget class="QWidget" name="advancedContent">
+              <layout class="QVBoxLayout" name="advancedContentLayout">
+               <property name="spacing">
+                <number>10</number>
+               </property>
+               <property name="leftMargin">
+                <number>0</number>
+               </property>
+               <property name="topMargin">
+                <number>4</number>
+               </property>
+               <property name="rightMargin">
+                <number>4</number>
+               </property>
+               <property name="bottomMargin">
+                <number>4</number>
+               </property>
+               <item>
+                <widget class="QGroupBox" name="segmentationGroup">
+                 <property name="title">
+                  <string>Segmentation</string>
+                 </property>
+                 <layout class="QFormLayout" name="segmentationForm">
+                  <property name="fieldGrowthPolicy">
+                   <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+                  </property>
+                  <property name="rowWrapPolicy">
+                   <enum>QFormLayout::DontWrapRows</enum>
+                  </property>
+                  <property name="labelAlignment">
+                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
+                  </property>
+                  <property name="horizontalSpacing">
+                   <number>10</number>
+                  </property>
+                  <property name="verticalSpacing">
+                   <number>8</number>
+                  </property>
+                  <property name="leftMargin">
+                   <number>10</number>
+                  </property>
+                  <property name="topMargin">
+                   <number>12</number>
+                  </property>
+                  <property name="rightMargin">
+                   <number>10</number>
+                  </property>
+                  <property name="bottomMargin">
+                   <number>10</number>
+                  </property>
+                  <item row="0" column="0">
+                   <widget class="QLabel" name="labelMode">
+                    <property name="text">
+                     <string>Mode</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>segmentationMode</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="0" column="1">
+                   <widget class="QComboBox" name="segmentationMode">
+                    <property name="toolTip">
+                     <string>Color shapes segments by color and lightness together, then assigns pencil shades from region lightness. Tone bands uses the original lightness-only banding.</string>
+                    </property>
+                    <item>
+                     <property name="text">
+                      <string>Color shapes (recommended)</string>
+                     </property>
+                    </item>
+                    <item>
+                     <property name="text">
+                      <string>Tone bands (legacy)</string>
+                     </property>
+                    </item>
+                   </widget>
+                  </item>
+                  <item row="1" column="0">
+                   <widget class="QLabel" name="labelWorkingSize">
+                    <property name="text">
+                     <string>Working size</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>workingSize</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="1" column="1">
+                   <widget class="QSpinBox" name="workingSize">
+                    <property name="toolTip">
+                     <string>Longest side of the image used for segmentation. Higher values preserve finer detail and take longer to process.</string>
+                    </property>
+                    <property name="suffix">
+                     <string> px</string>
+                    </property>
+                    <property name="minimum">
+                     <number>400</number>
+                    </property>
+                    <property name="maximum">
+                     <number>3000</number>
+                    </property>
+                    <property name="singleStep">
+                     <number>100</number>
+                    </property>
+                    <property name="value">
+                     <number>1600</number>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="2" column="0">
+                   <widget class="QLabel" name="colorClustersLabel">
+                    <property name="text">
+                     <string>Color detail</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>colorClusters</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="2" column="1">
+                   <widget class="QSpinBox" name="colorClusters">
+                    <property name="toolTip">
+                     <string>Number of color groups used to find shape boundaries. Higher values preserve more colors and small details but create more regions to shade. A detected detailed skin or face area also gets its own local color groups.</string>
+                    </property>
+                    <property name="minimum">
+                     <number>6</number>
+                    </property>
+                    <property name="maximum">
+                     <number>32</number>
+                    </property>
+                    <property name="value">
+                     <number>16</number>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="3" column="0">
+                   <widget class="QLabel" name="colorSmoothingLabel">
+                    <property name="text">
+                     <string>Edge smoothing</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>colorSmoothing</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="3" column="1">
+                   <widget class="QDoubleSpinBox" name="colorSmoothing">
+                    <property name="toolTip">
+                     <string>Edge-preserving smoothness for color shapes. Reduces grain and tiny fragments while keeping color boundaries; 0 disables it.</string>
+                    </property>
+                    <property name="decimals">
+                     <number>1</number>
+                    </property>
+                    <property name="minimum">
+                     <double>0.000000000000000</double>
+                    </property>
+                    <property name="maximum">
+                     <double>4.000000000000000</double>
+                    </property>
+                    <property name="singleStep">
+                     <double>0.500000000000000</double>
+                    </property>
+                    <property name="value">
+                     <double>2.000000000000000</double>
+                    </property>
+                    <property name="suffix">
+                     <string> px</string>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="4" column="0">
+                   <widget class="QLabel" name="blurLabel">
+                    <property name="text">
+                     <string>Pre-blur</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>blurSigma</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="4" column="1">
+                   <widget class="QDoubleSpinBox" name="blurSigma">
+                    <property name="toolTip">
+                     <string>Gaussian blur before tone separation in Tone bands mode. Reduces grain and tiny regions; 0 disables it.</string>
+                    </property>
+                    <property name="decimals">
+                     <number>1</number>
+                    </property>
+                    <property name="minimum">
+                     <double>0.000000000000000</double>
+                    </property>
+                    <property name="maximum">
+                     <double>4.000000000000000</double>
+                    </property>
+                    <property name="singleStep">
+                     <double>0.100000000000000</double>
+                    </property>
+                    <property name="value">
+                     <double>1.000000000000000</double>
+                    </property>
+                    <property name="suffix">
+                     <string> px</string>
+                    </property>
+                   </widget>
+                  </item>
+                 </layout>
+                </widget>
+               </item>
+               <item>
+                <widget class="QGroupBox" name="shadeToneGroup">
+                 <property name="title">
+                  <string>Shade and tone</string>
+                 </property>
+                 <layout class="QFormLayout" name="shadeToneForm">
+                  <property name="fieldGrowthPolicy">
+                   <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+                  </property>
+                  <property name="rowWrapPolicy">
+                   <enum>QFormLayout::DontWrapRows</enum>
+                  </property>
+                  <property name="labelAlignment">
+                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
+                  </property>
+                  <property name="horizontalSpacing">
+                   <number>10</number>
+                  </property>
+                  <property name="verticalSpacing">
+                   <number>8</number>
+                  </property>
+                  <property name="leftMargin">
+                   <number>10</number>
+                  </property>
+                  <property name="topMargin">
+                   <number>12</number>
+                  </property>
+                  <property name="rightMargin">
+                   <number>10</number>
+                  </property>
+                  <property name="bottomMargin">
+                   <number>10</number>
+                  </property>
+                  <item row="0" column="0" colspan="2">
+                   <widget class="QCheckBox" name="autoLevels">
+                    <property name="toolTip">
+                     <string>Stretch the darkest and lightest useful tones to full black and white before assigning shade levels.</string>
+                    </property>
+                    <property name="text">
+                     <string>Stretch tones automatically</string>
+                    </property>
+                    <property name="checked">
+                     <bool>true</bool>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="1" column="0">
+                   <widget class="QLabel" name="labelContrastClip">
+                    <property name="text">
+                     <string>Contrast clip</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>contrastClip</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="1" column="1">
+                   <widget class="QDoubleSpinBox" name="contrastClip">
+                    <property name="toolTip">
+                     <string>Percentage of darkest and lightest tones ignored at each end when stretching contrast.</string>
+                    </property>
+                    <property name="decimals">
+                     <number>1</number>
+                    </property>
+                    <property name="minimum">
+                     <double>0.000000000000000</double>
+                    </property>
+                    <property name="maximum">
+                     <double>5.000000000000000</double>
+                    </property>
+                    <property name="singleStep">
+                     <double>0.100000000000000</double>
+                    </property>
+                    <property name="value">
+                     <double>0.500000000000000</double>
+                    </property>
+                    <property name="suffix">
+                     <string> %</string>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="2" column="0">
+                   <widget class="QLabel" name="labelGamma">
+                    <property name="text">
+                     <string>Gamma</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>gamma</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="2" column="1">
+                   <widget class="QDoubleSpinBox" name="gamma">
+                    <property name="toolTip">
+                     <string>Midtone adjustment. Values above 1 lighten midtones; values below 1 darken them.</string>
+                    </property>
+                    <property name="decimals">
+                     <number>2</number>
+                    </property>
+                    <property name="minimum">
+                     <double>0.400000000000000</double>
+                    </property>
+                    <property name="maximum">
+                     <double>2.500000000000000</double>
+                    </property>
+                    <property name="singleStep">
+                     <double>0.050000000000000</double>
+                    </property>
+                    <property name="value">
+                     <double>1.000000000000000</double>
+                    </property>
+                   </widget>
+                  </item>
+                 </layout>
+                </widget>
+               </item>
+               <item>
+                <widget class="QGroupBox" name="segmentsGroup">
+                 <property name="title">
+                  <string>Segments</string>
+                 </property>
+                 <layout class="QFormLayout" name="segmentsForm">
+                  <property name="fieldGrowthPolicy">
+                   <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+                  </property>
+                  <property name="rowWrapPolicy">
+                   <enum>QFormLayout::DontWrapRows</enum>
+                  </property>
+                  <property name="labelAlignment">
+                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
+                  </property>
+                  <property name="horizontalSpacing">
+                   <number>10</number>
+                  </property>
+                  <property name="verticalSpacing">
+                   <number>8</number>
+                  </property>
+                  <property name="leftMargin">
+                   <number>10</number>
+                  </property>
+                  <property name="topMargin">
+                   <number>12</number>
+                  </property>
+                  <property name="rightMargin">
+                   <number>10</number>
+                  </property>
+                  <property name="bottomMargin">
+                   <number>10</number>
+                  </property>
+                  <item row="0" column="0">
+                   <widget class="QLabel" name="labelMinRegion">
+                    <property name="text">
+                     <string>Min region area</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>minRegion</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="0" column="1">
+                   <widget class="QDoubleSpinBox" name="minRegion">
+                    <property name="toolTip">
+                     <string>Regions smaller than this share of the page are merged into the adjacent region with the closest mean tone (Tone bands) or closest mean color (Color shapes). Larger values give simpler sheets with more legible numbers.</string>
+                    </property>
+                    <property name="decimals">
+                     <number>2</number>
+                    </property>
+                    <property name="minimum">
+                     <double>0.000000000000000</double>
+                    </property>
+                    <property name="maximum">
+                     <double>5.000000000000000</double>
+                    </property>
+                    <property name="singleStep">
+                     <double>0.010000000000000</double>
+                    </property>
+                    <property name="value">
+                     <double>0.160000000000000</double>
+                    </property>
+                    <property name="suffix">
+                     <string> %</string>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="1" column="0">
+                   <widget class="QLabel" name="labelBoundaryTolerance">
+                    <property name="text">
+                     <string>Boundary smoothing</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>boundaryTolerance</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="1" column="1">
+                   <widget class="QDoubleSpinBox" name="boundaryTolerance">
+                    <property name="toolTip">
+                     <string>Maximum boundary straightening distance in working pixels. If straightening would cross another boundary, a smaller tolerance is used automatically.</string>
+                    </property>
+                    <property name="decimals">
+                     <number>1</number>
+                    </property>
+                    <property name="minimum">
+                     <double>0.000000000000000</double>
+                    </property>
+                    <property name="maximum">
+                     <double>3.000000000000000</double>
+                    </property>
+                    <property name="singleStep">
+                     <double>0.100000000000000</double>
+                    </property>
+                    <property name="value">
+                     <double>0.700000000000000</double>
+                    </property>
+                    <property name="suffix">
+                     <string> px</string>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="2" column="0">
+                   <widget class="QLabel" name="labelAntialias">
+                    <property name="text">
+                     <string>Edge antialiasing</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>antialias</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="2" column="1">
+                   <widget class="QDoubleSpinBox" name="antialias">
+                    <property name="toolTip">
+                     <string>Smooths stair-stepped and noisy segment boundaries into subpixel outlines for low-quality photos. 0 keeps the original pixel-step geometry; higher values smooth more.</string>
+                    </property>
+                    <property name="decimals">
+                     <number>1</number>
+                    </property>
+                    <property name="minimum">
+                     <double>0.000000000000000</double>
+                    </property>
+                    <property name="maximum">
+                     <double>2.000000000000000</double>
+                    </property>
+                    <property name="singleStep">
+                     <double>0.100000000000000</double>
+                    </property>
+                    <property name="value">
+                     <double>1.000000000000000</double>
+                    </property>
+                    <property name="suffix">
+                     <string> px</string>
+                    </property>
+                   </widget>
+                  </item>
+                 </layout>
+                </widget>
+               </item>
+               <item>
+                <widget class="QGroupBox" name="advancedOutputGroup">
+                 <property name="title">
+                  <string>Output</string>
+                 </property>
+                 <layout class="QFormLayout" name="advancedOutputForm">
+                  <property name="fieldGrowthPolicy">
+                   <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
+                  </property>
+                  <property name="rowWrapPolicy">
+                   <enum>QFormLayout::DontWrapRows</enum>
+                  </property>
+                  <property name="labelAlignment">
+                   <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
+                  </property>
+                  <property name="horizontalSpacing">
+                   <number>10</number>
+                  </property>
+                  <property name="verticalSpacing">
+                   <number>8</number>
+                  </property>
+                  <property name="leftMargin">
+                   <number>10</number>
+                  </property>
+                  <property name="topMargin">
+                   <number>12</number>
+                  </property>
+                  <property name="rightMargin">
+                   <number>10</number>
+                  </property>
+                  <property name="bottomMargin">
+                   <number>10</number>
+                  </property>
+                  <item row="0" column="0">
+                   <widget class="QLabel" name="labelLineWidth">
+                    <property name="text">
+                     <string>Outline width</string>
+                    </property>
+                    <property name="buddy">
+                     <cstring>lineWidth</cstring>
+                    </property>
+                   </widget>
+                  </item>
+                  <item row="0" column="1">
+                   <widget class="QDoubleSpinBox" name="lineWidth">
+                    <property name="toolTip">
+                     <string>Printed outline thickness. 0.25 mm is a fine pen line; thicker lines are easier to see but compete with pencil shading.</string>
+                    </property>
+                    <property name="decimals">
+                     <number>2</number>
+                    </property>
+                    <property name="minimum">
+                     <double>0.100000000000000</double>
+                    </property>
+                    <property name="maximum">
+                     <double>1.000000000000000</double>
+                    </property>
+                    <property name="singleStep">
+                     <double>0.050000000000000</double>
+                    </property>
+                    <property name="value">
+                     <double>0.250000000000000</double>
+                    </property>
+                    <property name="suffix">
+                     <string> mm</string>
+                    </property>
+                   </widget>
+                  </item>
+                 </layout>
+                </widget>
+               </item>
+               <item>
+                <spacer name="advancedSpacer">
+                 <property name="orientation">
+                  <enum>Qt::Vertical</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>20</width>
+                   <height>40</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+              </layout>
+             </widget>
             </widget>
-           </item>
-           <item>
-            <widget class="QGroupBox" name="segmentsGroup">
-             <property name="title">
-              <string>Segments</string>
-             </property>
-             <layout class="QFormLayout" name="segmentsForm">
-              <property name="fieldGrowthPolicy">
-               <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
-              </property>
-              <property name="rowWrapPolicy">
-               <enum>QFormLayout::DontWrapRows</enum>
-              </property>
-              <property name="labelAlignment">
-               <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
-              </property>
-              <property name="horizontalSpacing">
-               <number>10</number>
-              </property>
-              <property name="verticalSpacing">
-               <number>8</number>
-              </property>
-              <property name="leftMargin">
-               <number>10</number>
-              </property>
-              <property name="topMargin">
-               <number>12</number>
-              </property>
-              <property name="rightMargin">
-               <number>10</number>
-              </property>
-              <property name="bottomMargin">
-               <number>10</number>
-              </property>
-              <item row="0" column="0">
-               <widget class="QLabel" name="labelMinRegion">
-                <property name="text">
-                 <string>Min region area</string>
-                </property>
-                <property name="buddy">
-                 <cstring>minRegion</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="0" column="1">
-               <widget class="QDoubleSpinBox" name="minRegion">
-                <property name="toolTip">
-                 <string>Regions smaller than this share of the page are merged into the adjacent region with the closest mean tone (Tone bands) or closest mean color (Color shapes). Larger values give simpler sheets with more legible numbers.</string>
-                </property>
-                <property name="decimals">
-                 <number>2</number>
-                </property>
-                <property name="minimum">
-                 <double>0.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>5.000000000000000</double>
-                </property>
-                <property name="singleStep">
-                 <double>0.010000000000000</double>
-                </property>
-                <property name="value">
-                 <double>0.160000000000000</double>
-                </property>
-                <property name="suffix">
-                 <string> %</string>
-                </property>
-               </widget>
-              </item>
-              <item row="1" column="0">
-               <widget class="QLabel" name="labelBoundaryTolerance">
-                <property name="text">
-                 <string>Boundary smoothing</string>
-                </property>
-                <property name="buddy">
-                 <cstring>boundaryTolerance</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="1" column="1">
-               <widget class="QDoubleSpinBox" name="boundaryTolerance">
-                <property name="toolTip">
-                 <string>Maximum boundary straightening distance in working pixels. If straightening would cross another boundary, a smaller tolerance is used automatically.</string>
-                </property>
-                <property name="decimals">
-                 <number>1</number>
-                </property>
-                <property name="minimum">
-                 <double>0.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>3.000000000000000</double>
-                </property>
-                <property name="singleStep">
-                 <double>0.100000000000000</double>
-                </property>
-                <property name="value">
-                 <double>0.700000000000000</double>
-                </property>
-                <property name="suffix">
-                 <string> px</string>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="0">
-               <widget class="QLabel" name="labelAntialias">
-                <property name="text">
-                 <string>Edge antialiasing</string>
-                </property>
-                <property name="buddy">
-                 <cstring>antialias</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="1">
-               <widget class="QDoubleSpinBox" name="antialias">
-                <property name="toolTip">
-                 <string>Smooths stair-stepped and noisy segment boundaries into subpixel outlines for low-quality photos. 0 keeps the original pixel-step geometry; higher values smooth more.</string>
-                </property>
-                <property name="decimals">
-                 <number>1</number>
-                </property>
-                <property name="minimum">
-                 <double>0.000000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>2.000000000000000</double>
-                </property>
-                <property name="singleStep">
-                 <double>0.100000000000000</double>
-                </property>
-                <property name="value">
-                 <double>1.000000000000000</double>
-                </property>
-                <property name="suffix">
-                 <string> px</string>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </widget>
-           </item>
-           <item>
-            <widget class="QGroupBox" name="outputGroup">
-             <property name="title">
-              <string>Output</string>
-             </property>
-             <layout class="QFormLayout" name="outputForm">
-              <property name="fieldGrowthPolicy">
-               <enum>QFormLayout::AllNonFixedFieldsGrow</enum>
-              </property>
-              <property name="rowWrapPolicy">
-               <enum>QFormLayout::DontWrapRows</enum>
-              </property>
-              <property name="labelAlignment">
-               <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignVCenter</set>
-              </property>
-              <property name="horizontalSpacing">
-               <number>10</number>
-              </property>
-              <property name="verticalSpacing">
-               <number>8</number>
-              </property>
-              <property name="leftMargin">
-               <number>10</number>
-              </property>
-              <property name="topMargin">
-               <number>12</number>
-              </property>
-              <property name="rightMargin">
-               <number>10</number>
-              </property>
-              <property name="bottomMargin">
-               <number>10</number>
-              </property>
-              <item row="0" column="0">
-               <widget class="QLabel" name="labelPaper">
-                <property name="text">
-                 <string>Paper</string>
-                </property>
-                <property name="buddy">
-                 <cstring>paper</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="0" column="1">
-               <widget class="QComboBox" name="paper">
-                <property name="toolTip">
-                 <string>Paper size used for the worksheet's print layout.</string>
-                </property>
-                <item>
-                 <property name="text">
-                  <string>A4</string>
-                 </property>
-                </item>
-                <item>
-                 <property name="text">
-                  <string>Letter</string>
-                 </property>
-                </item>
-               </widget>
-              </item>
-              <item row="1" column="0">
-               <widget class="QLabel" name="labelOrientation">
-                <property name="text">
-                 <string>Orientation</string>
-                </property>
-                <property name="buddy">
-                 <cstring>orientation</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="1" column="1">
-               <widget class="QComboBox" name="orientation">
-                <property name="toolTip">
-                 <string>Page orientation. Auto uses landscape when the working image is wider than it is tall.</string>
-                </property>
-                <item>
-                 <property name="text">
-                  <string>Auto (match image)</string>
-                 </property>
-                </item>
-                <item>
-                 <property name="text">
-                  <string>Portrait</string>
-                 </property>
-                </item>
-                <item>
-                 <property name="text">
-                  <string>Landscape</string>
-                 </property>
-                </item>
-               </widget>
-              </item>
-              <item row="2" column="0">
-               <widget class="QLabel" name="labelLineWidth">
-                <property name="text">
-                 <string>Outline width</string>
-                </property>
-                <property name="buddy">
-                 <cstring>lineWidth</cstring>
-                </property>
-               </widget>
-              </item>
-              <item row="2" column="1">
-               <widget class="QDoubleSpinBox" name="lineWidth">
-                <property name="toolTip">
-                 <string>Printed outline thickness. 0.25 mm is a fine pen line; thicker lines are easier to see but compete with pencil shading.</string>
-                </property>
-                <property name="decimals">
-                 <number>2</number>
-                </property>
-                <property name="minimum">
-                 <double>0.100000000000000</double>
-                </property>
-                <property name="maximum">
-                 <double>1.000000000000000</double>
-                </property>
-                <property name="singleStep">
-                 <double>0.050000000000000</double>
-                </property>
-                <property name="value">
-                 <double>0.250000000000000</double>
-                </property>
-                <property name="suffix">
-                 <string> mm</string>
-                </property>
-               </widget>
-              </item>
-              <item row="3" column="0" colspan="2">
-               <widget class="QCheckBox" name="includeReference">
-                <property name="toolTip">
-                 <string>Add a second printed page showing the regions filled with their target greys.</string>
-                </property>
-                <property name="text">
-                 <string>Include shaded reference page</string>
-                </property>
-                <property name="checked">
-                 <bool>true</bool>
-                </property>
-               </widget>
-              </item>
-              <item row="4" column="0" colspan="2">
-               <widget class="QCheckBox" name="openAfterGenerate">
-                <property name="toolTip">
-                 <string>Open the saved HTML document in the default browser after it is written.</string>
-                </property>
-                <property name="text">
-                 <string>Open in browser after generating</string>
-                </property>
-                <property name="checked">
-                 <bool>true</bool>
-                </property>
-               </widget>
-              </item>
-             </layout>
-            </widget>
-           </item>
-           <item>
-            <spacer name="settingsSpacer">
-             <property name="orientation">
-              <enum>Qt::Vertical</enum>
-             </property>
-             <property name="sizeHint" stdset="0">
-              <size>
-               <width>20</width>
-               <height>40</height>
-              </size>
-             </property>
-            </spacer>
            </item>
           </layout>
          </widget>
@@ -836,7 +1037,7 @@
      </widget>
     </item>
     <item>
-     <widget class="pencil::PreviewPane" name="previewPane"/>
+     <widget class="pencil::PreviewPane" name="previewPane" />
     </item>
    </layout>
   </widget>
@@ -853,21 +1054,21 @@
     <property name="title">
      <string>&amp;File</string>
     </property>
-    <addaction name="actionOpenImage"/>
-    <addaction name="actionGenerateHtml"/>
-    <addaction name="separator"/>
-    <addaction name="actionQuit"/>
+    <addaction name="actionOpenImage" />
+    <addaction name="actionGenerateHtml" />
+    <addaction name="separator" />
+    <addaction name="actionQuit" />
    </widget>
    <widget class="QMenu" name="menuHelp">
     <property name="title">
      <string>&amp;Help</string>
     </property>
-    <addaction name="actionAbout"/>
+    <addaction name="actionAbout" />
    </widget>
-   <addaction name="menuFile"/>
-   <addaction name="menuHelp"/>
+   <addaction name="menuFile" />
+   <addaction name="menuHelp" />
   </widget>
-  <widget class="QStatusBar" name="statusbar"/>
+  <widget class="QStatusBar" name="statusbar" />
   <action name="actionOpenImage">
    <property name="text">
     <string>&amp;Open image…</string>
@@ -906,6 +1107,6 @@
    <container>0</container>
   </customwidget>
  </customwidgets>
- <resources/>
- <connections/>
+ <resources />
+ <connections />
 </ui>
